@@ -27,6 +27,50 @@ export type Match = {
   similarity: number;
   event_date: string;
   location_name: string;
+  encounter_service?: string;
+  snippet?: string;
+  reasons?: string[];
+  shared_terms?: string[];
+  grade?: string | null;
+  harm_probability?: number | null;
+  event_type_label?: string;
+};
+export type Facts = { medications: string[]; contributing_factors: string[] };
+export type FilterOptions = {
+  locations: string[];
+  services: string[];
+  date_min: string | null;
+  date_max: string | null;
+};
+export type ThemeTrendRow = {
+  theme_id: string;
+  name: string;
+  counts: number[];
+  total: number;
+  spikes: number[];
+};
+export type ThemeTrends = {
+  period: "week" | "month";
+  periods: string[];
+  overall: number[];
+  themes: ThemeTrendRow[];
+  report_count: number;
+};
+export type MedicationRow = {
+  medication: string;
+  count: number;
+  harm_count: number;
+  share: number;
+  overall_share: number;
+  ratio: number;
+  unusual: boolean;
+};
+export type MedicationTable = {
+  group: "location" | "service";
+  medication_report_count: number;
+  departments: { name: string; report_count: number; medications: MedicationRow[] }[];
+  overall: { medication: string; count: number }[];
+  rule: string;
 };
 export type Membership = {
   theme_id: string;
@@ -92,6 +136,7 @@ export type Event = {
   suspect_dose: string;
   ai?: AI;
   analyst_decisions?: Decision[];
+  facts?: Facts | null;
 };
 export type BatchTier = "immediate" | "secondary" | "routine" | "unscored";
 export type Batch = {

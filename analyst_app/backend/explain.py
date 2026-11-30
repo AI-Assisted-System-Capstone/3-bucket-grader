@@ -83,6 +83,11 @@ def link_reasons(source, match, source_event_type="", match_event_type=""):
     shared_meds = [m for m in medications(source) if m in medications(match)]
     if shared_meds:
         reasons.append("Same medication: " + ", ".join(shared_meds))
+    elif not medications(source):
+        words = key_terms(source.get("event_comments"))
+        named = [m for m in medications(match) if words & set(re.findall(r"[a-z][a-z-]{3,}", m))]
+        if named:
+            reasons.append("Lists the medication you searched for: " + ", ".join(named))
     if _same(source_event_type, match_event_type):
         reasons.append("Same suggested event type: " + _label(source_event_type))
     if _same(source.get("location_name"), match.get("location_name")):
@@ -98,6 +103,15 @@ def link_reasons(source, match, source_event_type="", match_event_type=""):
         reasons.append("Shared factors: " + ", ".join(factors))
     terms = sorted(key_terms(source.get("event_comments")) & key_terms(match.get("event_comments")))
     return reasons, terms[:8]
+
+
+# Added to the 0-1 similarity when every typed word appears in a report.
+KEYWORD_BOOST = 0.15
+
+
+def searchable(record):
+    """Lower-cased narrative plus medication names, for exact-word matching."""
+    return " ".join([str(record.get("event_comments") or "")] + medications(record)).lower()
 
 
 def snippet(text, limit=180):

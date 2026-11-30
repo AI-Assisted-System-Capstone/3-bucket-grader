@@ -33,6 +33,7 @@ import type {
   AI,
   Batch,
   Event,
+  FilterOptions,
   Health,
   Match,
   Pattern,
@@ -42,7 +43,7 @@ import type {
 import { Dashboard } from "./Dashboard";
 import "./styles.css";
 
-async function api<T>(path: string, body?: unknown): Promise<T> {
+export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(
     "/api" + path,
     body === undefined
@@ -78,7 +79,7 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
   return response.json() as Promise<T>;
 }
 // The three harm groups, in words a reviewer can read at a glance.
-const BUCKET_NAMES: Record<string, string> = {
+export const BUCKET_NAMES: Record<string, string> = {
   none: "no harm (A–D)",
   some: "temporary harm (E–F)",
   serious: "serious harm (G–I)",
@@ -86,7 +87,7 @@ const BUCKET_NAMES: Record<string, string> = {
 
 // keep: a reload of the same path (a poll or refresh) leaves the current data
 // and error on screen until the new response arrives, instead of flashing a loader.
-function useLoad<T>(path: string, tick = 0, keep = false) {
+export function useLoad<T>(path: string, tick = 0, keep = false) {
   const [data, setData] = useState<T | null>(null),
     [error, setError] = useState("");
   const loaded = useRef("");
@@ -112,7 +113,7 @@ function useLoad<T>(path: string, tick = 0, keep = false) {
   }, [path, tick]);
   return { data, error, loading: data === null && !error };
 }
-function Loading({ text = "Loading…" }: { text?: string }) {
+export function Loading({ text = "Loading…" }: { text?: string }) {
   return (
     <div className="loading" role="status">
       <LoaderCircle size={18} className="spin" />
@@ -135,21 +136,21 @@ const patternOrder = (a: Pattern, b: Pattern) => {
       (b.trend ? rank[b.trend.status] : 3) || b.event_count - a.event_count
   );
 };
-const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+export const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
 const change = (t: Trend) =>
   t.percent_change === null
     ? t.current_count
       ? "New from zero"
       : "No baseline activity"
     : `${t.percent_change >= 0 ? "+" : ""}${t.percent_change.toFixed(0)}%`;
-function ErrorNote({ text }: { text: string }) {
+export function ErrorNote({ text }: { text: string }) {
   return text ? (
     <div role="alert" className="error">
       {text}
     </div>
   ) : null;
 }
-function Tag({
+export function Tag({
   children,
   kind = "neutral",
 }: {
@@ -158,7 +159,7 @@ function Tag({
 }) {
   return <span className={"tag " + kind}>{children}</span>;
 }
-function Heading({
+export function Heading({
   eyebrow,
   title,
   description,
@@ -180,7 +181,7 @@ function Heading({
     </div>
   );
 }
-function Empty({ text }: { text: string }) {
+export function Empty({ text }: { text: string }) {
   return (
     <div className="empty">
       <Layers3 size={30} />
@@ -810,6 +811,15 @@ function Worklist() {
     </>
   );
 }
+// How alike two narratives read, in words. Bands are on the MiniLM cosine
+// similarity the search ranks by; the number itself stays in the tooltip.
+export function closeness(similarity: number) {
+  // Between two full reports the closest match is typically ~0.72.
+  if (similarity >= 0.8) return "Very similar";
+  if (similarity >= 0.7) return "Similar";
+  if (similarity >= 0.6) return "Somewhat similar";
+  return "Loosely related";
+}
 function Matches({
   matches,
   historical = true,
@@ -818,31 +828,53 @@ function Matches({
   historical?: boolean;
 }) {
   return (
-    <div className="matches">
-      {matches.map((m, i) => (
-        <Link key={m.event_id} to={"/events/" + m.event_id}>
-          <span className="rank">{i + 1}</span>
-          <div>
-            <b>{m.source_event_id || "Matching report"}</b>
+    <ol className="matches">
+      {matches.map((m) => (
+        <li key={m.event_id}>
+          <Link to={"/events/" + m.event_id}>
+            <div className="match-head">
+              <b>{m.source_event_id || "Matching report"}</b>
+              {historical && (
+                <span
+                  className="similarity"
+                  title={`Text similarity ${m.similarity.toFixed(2)} (1.00 = identical wording)`}
+                >
+                  {closeness(m.similarity)}
+                </span>
+              )}
+            </div>
             <small>
-              {m.event_date} · {m.location_name}
+              {[m.event_date, m.location_name, m.encounter_service]
+                .filter(Boolean)
+                .join(" · ")}
+              {m.grade ? ` · AI grade ${m.grade}` : ""}
+              {m.event_type_label ? ` · ${m.event_type_label}` : ""}
             </small>
-          </div>
-          <div className="similarity">
-            {m.similarity.toFixed(3)}
-            <small>Similarity score</small>
-          </div>
-          <ChevronRight size={15} />
-        </Link>
+            {m.snippet && <p className="match-snippet">{m.snippet}</p>}
+            <div className="match-why">
+              <span className="why-label">Why it matched:</span>
+              {m.reasons?.length ? (
+                m.reasons.map((r) => <Tag key={r}>{r}</Tag>)
+              ) : (
+                <span className="muted">Similar overall wording</span>
+              )}
+              {!!m.shared_terms?.length && (
+                <span className="muted">
+                  Shared words: {m.shared_terms.join(", ")}
+                </span>
+              )}
+            </div>
+          </Link>
+        </li>
       ))}
       {!matches.length && (
         <p className="muted">
           {historical
-            ? "No eligible historical reports. Only earlier event dates are included."
-            : "No matching reports in this workspace. Add and analyze reports, then search again."}
+            ? "No earlier reports from the past year to compare with."
+            : "No matching reports. Try different words or remove a filter."}
         </p>
       )}
-    </div>
+    </ol>
   );
 }
 const grades = ["A", "B1", "B2", "C", "D", "E", "F", "G", "H", "I"],
@@ -987,6 +1019,42 @@ function EventDetail() {
                 ))}
               </div>
             </section>
+            {r.facts && (
+              <section className="panel facts">
+                <div className="section-title">
+                  <h2>Found in this report</h2>
+                  <Tag>Keyword rules, not AI</Tag>
+                </div>
+                <div>
+                  <small className="muted">Medications</small>
+                  <div className="row">
+                    {r.facts.medications.length ? (
+                      r.facts.medications.map((m) => <Tag key={m}>{m}</Tag>)
+                    ) : (
+                      <span className="muted">None listed on the report</span>
+                    )}
+                  </div>
+                </div>
+                <div>
+                  <small className="muted">Possible contributing factors</small>
+                  <div className="row">
+                    {r.facts.contributing_factors.length ? (
+                      r.facts.contributing_factors.map((f) => (
+                        <Tag key={f}>{f}</Tag>
+                      ))
+                    ) : (
+                      <span className="muted">
+                        None of the standard factors were mentioned
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <p className="muted">
+                  Picked out by matching phrases such as "handoff", "pump" or
+                  "mislabeled". Check them against the narrative.
+                </p>
+              </section>
+            )}
             <section className="panel">
               <div className="section-title">
                 <h2>Similar historical reports</h2>
@@ -1455,10 +1523,16 @@ function TrendDetail() {
 }
 function SearchPage() {
   const [query, setQuery] = useState(""),
-    [n, setN] = useState(5),
+    [n, setN] = useState(10),
+    [location, setLocation] = useState(""),
+    [service, setService] = useState(""),
+    [dateFrom, setDateFrom] = useState(""),
+    [dateTo, setDateTo] = useState(""),
     [matches, setMatches] = useState<Match[] | null>(null),
     [busy, setBusy] = useState(false),
     [error, setError] = useState("");
+  const options = useLoad<FilterOptions>("/filters");
+  const clear = () => setMatches(null);
   async function search(e: React.FormEvent) {
     e.preventDefault();
     if (busy) return;
@@ -1466,71 +1540,143 @@ function SearchPage() {
     setError("");
     setMatches(null);
     try {
-      setMatches(await api("/search", { query, top_n: n }));
+      setMatches(
+        await api("/search", {
+          query,
+          top_n: n,
+          location_name: location,
+          encounter_service: service,
+          date_from: dateFrom || null,
+          date_to: dateTo || null,
+        }),
+      );
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   }
+  const o = options.data;
   return (
     <>
       <Heading
-        eyebrow="CASE LINKAGE"
-        title="Find similar reports"
-        description="Search local reports by meaning. Choose how many matches to retrieve."
+        eyebrow="SEARCH"
+        title="Search reports"
+        description="Describe an event in your own words. Reports that describe something similar come first, even if they use different words."
       />
       <section className="panel search-panel">
         <form onSubmit={search} className="form" aria-busy={busy}>
           <fieldset disabled={busy}>
             <label>
-              Describe the event
+              What happened?
               <textarea
                 required
                 minLength={3}
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
-                  setMatches(null);
+                  clear();
                 }}
-                placeholder="A medication was nearly administered at the wrong dose after a barcode scanner problem."
+                placeholder="e.g. insulin given to the wrong patient, or: infusion pump alarm during handoff"
               />
             </label>
-            <div className="row">
-              <label className="inline">
-                Top N matches
-                <input
-                  type="number"
-                  min={1}
-                  max={10000}
-                  required
-                  value={n}
+            <div className="filter-row">
+              <label>
+                Location
+                <select
+                  value={location}
                   onChange={(e) => {
-                    setN(Number(e.target.value));
-                    setMatches(null);
+                    setLocation(e.target.value);
+                    clear();
+                  }}
+                >
+                  <option value="">All locations</option>
+                  {o?.locations.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Service
+                <select
+                  value={service}
+                  onChange={(e) => {
+                    setService(e.target.value);
+                    clear();
+                  }}
+                >
+                  <option value="">All services</option>
+                  {o?.services.map((v) => (
+                    <option key={v}>{v}</option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                From
+                <input
+                  type="date"
+                  value={dateFrom}
+                  min={o?.date_min || undefined}
+                  max={o?.date_max || undefined}
+                  onChange={(e) => {
+                    setDateFrom(e.target.value);
+                    clear();
                   }}
                 />
               </label>
+              <label>
+                To
+                <input
+                  type="date"
+                  value={dateTo}
+                  min={o?.date_min || undefined}
+                  max={o?.date_max || undefined}
+                  onChange={(e) => {
+                    setDateTo(e.target.value);
+                    clear();
+                  }}
+                />
+              </label>
+              <label>
+                Show
+                <select
+                  value={n}
+                  onChange={(e) => {
+                    setN(Number(e.target.value));
+                    clear();
+                  }}
+                >
+                  {[5, 10, 25, 50].map((v) => (
+                    <option key={v} value={v}>
+                      {v} results
+                    </option>
+                  ))}
+                </select>
+              </label>
               <button disabled={busy}>
                 <Search size={16} />
-                {busy ? "Searching…" : "Find similar reports"}
+                {busy ? "Searching…" : "Search"}
               </button>
             </div>
+            {o?.date_min && (
+              <p className="muted">
+                Reports in this workspace run from {o.date_min} to {o.date_max}.
+              </p>
+            )}
           </fieldset>
         </form>
-        <p className="muted">
-          <LockKeyhole size={13} /> Query text stays in the local request body,
-          never the URL.
-        </p>
-        <ErrorNote text={error} />
-        {busy && <Loading text="Searching local reports…" />}
+        <ErrorNote text={error || options.error} />
+        {busy && <Loading text="Searching reports…" />}
         {matches && (
           <section aria-label="Search results">
             <div role="status">
-              <h2>{matches.length} matching reports</h2>
+              <h2>
+                {matches.length} closest {matches.length === 1 ? "report" : "reports"}
+              </h2>
             </div>
             <p className="muted">
-              Sorted by cosine similarity, not likelihood of a shared cause.
+              Closest first. A close match describes a similar event; it does
+              not mean the events share a cause.
             </p>
             <Matches matches={matches} historical={false} />
           </section>

@@ -123,9 +123,18 @@ function resolve(path: string, init?: RequestInit) {
         similarity: 0.9,
         event_date: record.event_date,
         location_name: record.location_name,
+        reasons: ["Shared factors: Barcode scanning"],
+        shared_terms: ["scanner"],
       },
     ];
   if (path === "/api/patterns/rebuild") return { status: "queued" };
+  if (path === "/api/filters")
+    return {
+      locations: ["Synthetic Unit"],
+      services: ["Synthetic Service"],
+      date_min: "2024-08-01",
+      date_max: "2024-10-31",
+    };
   throw new Error("Unexpected test route: " + path);
 }
 function open(route: string) {
@@ -531,26 +540,27 @@ describe("analyst UX regression checks", () => {
     );
   });
 
-  it("uses a POST body with configurable top N and clears stale search results", async () => {
+  it("searches with a POST body, filters and result count, and clears stale results", async () => {
     open("/search");
     const user = userEvent.setup();
-    await user.type(
-      screen.getByLabelText("Describe the event"),
-      "Synthetic scanner issue",
-    );
-    await user.clear(screen.getByLabelText("Top N matches"));
-    await user.type(screen.getByLabelText("Top N matches"), "12");
-    await user.click(
-      screen.getByRole("button", { name: "Find similar reports" }),
-    );
-    await screen.findByRole("heading", { name: "1 matching reports" });
+    await user.type(screen.getByLabelText("What happened?"), "Synthetic scanner issue");
+    await screen.findByRole("option", { name: "Synthetic Unit" });
+    await user.selectOptions(screen.getByLabelText("Location"), "Synthetic Unit");
+    await user.selectOptions(screen.getByLabelText("Show"), "25");
+    await user.click(screen.getByRole("button", { name: "Search" }));
+    await screen.findByRole("heading", { name: "1 closest report" });
+    expect(screen.getByText("Why it matched:")).toBeTruthy();
     const call = fetchMock.mock.calls.find(([path]) => path === "/api/search")!;
     expect(call[1].method).toBe("POST");
     expect(JSON.parse(call[1].body)).toEqual({
       query: "Synthetic scanner issue",
-      top_n: 12,
+      top_n: 25,
+      location_name: "Synthetic Unit",
+      encounter_service: "",
+      date_from: null,
+      date_to: null,
     });
-    await user.type(screen.getByLabelText("Describe the event"), " changed");
+    await user.type(screen.getByLabelText("What happened?"), " changed");
     expect(screen.queryByRole("region", { name: "Search results" })).toBeNull();
   });
 

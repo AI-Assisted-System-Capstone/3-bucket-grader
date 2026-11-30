@@ -63,6 +63,11 @@ class ExplainTests(unittest.TestCase):
         self.assertEqual(reasons, ["Shared factors: Equipment or device, Barcode scanning"])
         self.assertEqual(terms, ["barcode", "failed", "scanner"])
 
+    def test_search_names_a_listed_medication(self):
+        reasons, _ = link_reasons({"event_comments": "insulin overdose"},
+                                  dict(event_comments="dose given", administered_medication="insulin lispro"))
+        self.assertEqual(reasons[0], "Lists the medication you searched for: insulin lispro")
+
     def test_enrich_matches_adds_context(self):
         db = FakeDB({
             "events": {"m1": dict(event_comments="word " * 100, encounter_service="ED")},

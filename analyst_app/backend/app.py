@@ -1,4 +1,5 @@
 import os
+import re
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -14,7 +15,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order
 from .config import Settings
-from .explain import contributing_factors, enrich_matches, medications
+from .explain import KEYWORD_BOOST, contributing_factors, enrich_matches, key_terms, medications, searchable
 from .insights import medication_table, theme_trends
 from .contracts import (
     AIResult,
@@ -278,7 +279,22 @@ def create_app(settings=None, encoder=None):
                 )
 
             filtered = location or service or start or end
-            matches = pattern.search(data.query, data.top_n, where=where if filtered else None)
+            # Hybrid ranking: meaning first, plus a boost for reports containing the
+            # exact words typed (drug names, device names) that meaning alone can miss.
+            pool = pattern.search(
+                data.query, len(pattern.store.records) or 1, where=where if filtered else None
+            )
+            terms = key_terms(data.query)
+            if terms:
+                texts = {r["id"]: searchable(r) for r in pattern.store.records}
+                for match in pool:
+                    text = texts.get(match["event_id"], "")
+                    hits = sum(1 for t in terms if re.search(r"\b" + re.escape(t), text))
+                    match["_rank"] = match["similarity"] + KEYWORD_BOOST * hits / len(terms)
+                pool.sort(key=lambda m: (-m.get("_rank", m["similarity"]), m["event_id"]))
+            matches = [
+                {k: v for k, v in m.items() if k != "_rank"} for m in pool[: data.top_n]
+            ]
             return enrich_matches(matches, {"event_comments": data.query}, app.state.db)
 
     @app.get("/api/filters", response_model=FilterOptions)
