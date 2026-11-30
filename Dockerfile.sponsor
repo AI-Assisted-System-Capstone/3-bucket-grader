@@ -1,0 +1,21 @@
+# Sponsor container: grades the hospital's own labelled reports with our model
+# and writes aggregate results only. No network is needed at run time.
+#
+#   python3 severity_model.py                       # once, to create the model files
+#   docker build -f Dockerfile.sponsor -t severity-eval .
+#   docker run --rm --network none \
+#     -v /path/to/export.xlsx:/in/export.xlsx:ro -v "$PWD/out":/out \
+#     severity-eval /in/export.xlsx -o /out/results.json
+#
+# See SPONSOR_CONTAINER.md.
+FROM python:3.11-slim
+WORKDIR /app
+COPY docker/requirements-sponsor.txt .
+RUN pip install --no-cache-dir -r requirements-sponsor.txt
+COPY data_pipeline.py predict.py severity_model.py severity_model_extended.py sponsor_eval.py ./
+# Model files only: never the CSVs in severity_model/, which hold report text.
+COPY severity_model/vectorizer.joblib severity_model/model.joblib \
+     severity_model/calibrator.joblib severity_model/config.json ./severity_model/
+RUN useradd --create-home evaluator
+USER evaluator
+ENTRYPOINT ["python", "sponsor_eval.py"]

@@ -1,0 +1,16 @@
+# Never bake data or local state into an image.
+data/
+*.parquet
+*.csv
+*.xlsx
+LOCAL_ONLY*
+analyst_app/local_state/
+analyst_app/.venv/
+analyst_app/frontend/node_modules/
+analyst_app/frontend/dist/
+.venv/
+distilbert_output/
+distilbert_results/
+_mtl_embed_*.npy
+**/__pycache__/
+.git/

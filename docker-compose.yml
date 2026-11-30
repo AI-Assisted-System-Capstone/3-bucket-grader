@@ -1,0 +1,21 @@
+# docker compose up   ->  open http://127.0.0.1:8000
+# The port is bound to this computer only. Reports, the model and the text-model
+# cache live in the mounted folders/volumes, never in the image.
+services:
+  app:
+    build: .
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - ./data:/app/data:ro                    # the dataset (for first-time training)
+      - ./severity_model:/app/severity_model   # trained model files
+      - app_state:/state                       # uploaded reports and decisions
+      - hf_cache:/cache/huggingface            # MiniLM, downloaded on first start
+      # Optional event-type model: uncomment if ../11-buckets is trained.
+      # - ../11-buckets:/11-buckets:ro
+    # environment:
+    #   MIDAS_EVENT_TYPE_REPO: /11-buckets
+    #   MIDAS_EVENT_TYPE_ARTIFACTS: /11-buckets/outputs/baseline
+volumes:
+  app_state:
+  hf_cache:
