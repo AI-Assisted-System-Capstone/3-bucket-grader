@@ -76,7 +76,7 @@ The analyst app has its own requirements and setup: see
 Run experiments from the repo root as modules, e.g.
 `python3 -m experiments.error_analysis`.
 
-## Current status (October 2026)
+## Current status (November 2026)
 
 All numbers are on the October 2024 test month (8,312 reports) unless noted.
 They come from `severity_model/evaluation.json` and
@@ -121,8 +121,12 @@ Working:
   the `11-buckets` event-type model when that repo sits next to this one.
   Reviewers upload a MIDAS Excel export; each report gets a suggested grade,
   event type, similar reports from the past year and a "novel event" flag,
-  and the worklist is ranked for review. Pattern themes use local MiniLM
-  embeddings and show weekly trends and the share of harm in each theme.
+  and the review queue is ranked (reports mentioning a death or cardiac arrest
+  always first). Similar reports show why they matched; search has location,
+  service and date filters; themes show weekly or monthly counts with spikes,
+  filtered by location, service and AI harm, and can be renamed; a Medications
+  page flags drugs unusually common in a department. Page-by-page guide and the
+  sponsor-requirement map are in README ("What each page is for").
 
 Not done yet:
 
@@ -133,6 +137,8 @@ Not done yet:
   laptop.
 - The analyst app's event-type model lives in the `11-buckets` repo, so it
   has to be trained there once (`src/prepare_data.py`, `src/baseline.py`).
+- Where the app and real reports will be hosted (HIPAA), logins and roles,
+  and a measured quality score for similar reports.
 
 Each person's next tasks are under "Next steps: who does what" at the end
 of [README.md](README.md). The full task list, including questions that need
