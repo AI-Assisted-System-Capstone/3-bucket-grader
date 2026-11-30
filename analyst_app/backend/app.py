@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order, review_tier
 from .config import Settings
-from .explain import KEYWORD_BOOST, contributing_factors, enrich_matches, key_terms, medications, searchable
+from .explain import KEYWORD_BOOST, MIN_SEARCH_SIMILARITY, contributing_factors, enrich_matches, key_terms, medications, searchable
 from .insights import medication_table, theme_trends
 from .patterns import theme_signature
 from .contracts import (
@@ -143,7 +143,9 @@ def create_app(settings=None, encoder=None):
     def events(
         offset: int = Query(0, ge=0),
         limit: int = Query(100, ge=1, le=500),
-        filter: Literal["all", "unreviewed", "priority", "reviewed", "analysis_issues"] = "all",
+        filter: Literal[
+            "all", "unreviewed", "priority", "reviewed", "analysis_issues", "novel"
+        ] = "all",
     ):
         records = [
             r
@@ -151,6 +153,10 @@ def create_app(settings=None, encoder=None):
             if matches_filter(r, filter)
         ]
         records.sort(key=review_order)
+        for record in records:
+            record["batch_tier"] = (
+                review_tier(record["ai"], record["event_comments"]) if record["ai"] else None
+            )
         return dict(
             total=len(records),
             items=records[offset : offset + limit],
@@ -204,6 +210,13 @@ def create_app(settings=None, encoder=None):
         if done:
             records.sort(key=review_order)
         summary = app.state.services.batch_summary(saved)
+        if not done:
+            stored = {r["event_id"]: r for r in app.state.db.snapshot("ai_results")["ai_results"]}
+            summary["analyzed_count"] = sum(
+                1
+                for event_id in saved["event_ids"]
+                if (stored.get(event_id) or {}).get("status", "pending") != "pending"
+            )
         if done:
             summary["counts"] = dict(Counter(r["batch_tier"] for r in records if r["batch_tier"]))
         return dict(
@@ -303,9 +316,15 @@ def create_app(settings=None, encoder=None):
                     text = texts.get(match["event_id"], "")
                     hits = sum(1 for t in terms if re.search(r"\b" + re.escape(t), text))
                     match["_rank"] = match["similarity"] + KEYWORD_BOOST * hits / len(terms)
+                    match["_hits"] = hits
                 pool.sort(key=lambda m: (-m.get("_rank", m["similarity"]), m["event_id"]))
+            # Gibberish still scores ~0.3 against every report; below this a match
+            # only counts if it contains a word that was typed.
+            pool = [
+                m for m in pool if m["similarity"] >= MIN_SEARCH_SIMILARITY or m.get("_hits")
+            ]
             matches = [
-                {k: v for k, v in m.items() if k != "_rank"} for m in pool[: data.top_n]
+                {k: v for k, v in m.items() if not k.startswith("_")} for m in pool[: data.top_n]
             ]
             return enrich_matches(matches, {"event_comments": data.query}, app.state.db)
 

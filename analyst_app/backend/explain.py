@@ -122,6 +122,9 @@ def link_reasons(source, match, source_event_type="", match_event_type=""):
 
 # Added to the 0-1 similarity when every typed word appears in a report.
 KEYWORD_BOOST = 0.15
+# Free-text searches: nonsense queries score up to ~0.30 against real reports,
+# real queries' top matches 0.35+ (measured on the demo data).
+MIN_SEARCH_SIMILARITY = 0.35
 
 
 def searchable(record):

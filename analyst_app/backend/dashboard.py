@@ -9,7 +9,10 @@ from .explain import safety_flags
 
 def event_rows(snapshot):
     ai = {r["event_id"]: r for r in snapshot["ai_results"]}
-    reviewed = {r["event_id"] for r in snapshot["analyst_feedback"]}
+    decisions = {}
+    for d in snapshot["analyst_feedback"]:
+        decisions.setdefault(d["event_id"], []).append(d)
+    reviewed = set(decisions)
     return sorted(
         [
             dict(
@@ -18,6 +21,7 @@ def event_rows(snapshot):
                 if r["id"] in ai
                 else None,
                 review_status="reviewed" if r["id"] in reviewed else "unreviewed",
+                analyst_decisions=decisions.get(r["id"], []),
             )
             for r in snapshot["events"]
         ],
@@ -38,6 +42,8 @@ def matches_filter(record, selected):
         return record["review_status"] == "unreviewed" and is_priority(record)
     if selected == "reviewed":
         return record["review_status"] == "reviewed"
+    if selected == "novel":
+        return bool(((record.get("ai") or {}).get("novelty") or {}).get("novel"))
     if selected == "analysis_issues":
         return (record.get("ai") or {}).get("status") in ("partial", "failed")
     return True
@@ -56,6 +62,8 @@ def overview(snapshot, today=None):
     waiting = [r for r in rows if matches_filter(r, "unreviewed")]
     # The same ranking as the worklist, so both pages agree on what comes first.
     queue = sorted(waiting, key=review_order)[:6]
+    for r in queue + rows[:6]:
+        r["batch_tier"] = review_tier(r.get("ai"), r.get("event_comments")) if r.get("ai") else None
     trends = {r["theme_id"]: r for r in snapshot["trend_results"]}
     # Same "last complete week" weekly_trend reports for this as-of date.
     last_complete_end = today - timedelta(days=today.weekday() + 1)
@@ -80,6 +88,8 @@ def overview(snapshot, today=None):
         pending_analysis_count=sum(
             (r.get("ai") or {}).get("status", "pending") == "pending" for r in rows
         ),
+        novel_count=sum(matches_filter(r, "novel") for r in rows),
+        safety_flag_count=sum(bool((r.get("ai") or {}).get("safety_flags")) for r in waiting),
         emerging_pattern_count=sum(
             p["trend"] is not None and p["trend"]["status"] == "emerging" and not p["trend_stale"]
             for p in patterns

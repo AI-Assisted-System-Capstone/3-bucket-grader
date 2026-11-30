@@ -145,7 +145,10 @@ def medication_table(snapshot, group="location", severity="", min_count=3, ratio
                     share=share,
                     overall_share=base,
                     ratio=share / base,
-                    unusual=count >= min_count and share / base >= ratio and size > count,
+                    unusual=count >= min_count
+                    and share / base >= ratio
+                    and size > count
+                    and not name.startswith("unknown"),
                 )
             )
         departments.append(dict(name=department, report_count=size, medications=rows))

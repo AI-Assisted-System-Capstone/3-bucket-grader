@@ -136,6 +136,7 @@ class BatchSummary(BaseModel):
     new_count: int
     counts: Dict[str, int]
     fixture_mode: bool
+    analyzed_count: Optional[int] = None
 
 
 class BatchWorklist(EventList):
@@ -210,11 +211,13 @@ class DashboardPattern(ThemeResult):
 class DashboardSignal(BaseModel):
     priority_flag: bool
     fixture: bool
+    grade: Optional[str] = None
 
 
 class DashboardAnalysis(BaseModel):
     status: Literal["pending", "complete", "partial", "failed"]
     severity: Optional[DashboardSignal] = None
+    safety_flags: List[str] = Field(default_factory=list)
 
 
 class DashboardReport(BaseModel):
@@ -225,6 +228,7 @@ class DashboardReport(BaseModel):
     location_name: str
     review_status: Literal["unreviewed", "reviewed"]
     ai: Optional[DashboardAnalysis] = None
+    batch_tier: Optional[str] = None
 
 
 class DashboardResult(BaseModel):
@@ -238,6 +242,8 @@ class DashboardResult(BaseModel):
     analysis_issue_count: int = Field(ge=0)
     pending_analysis_count: int = Field(ge=0)
     emerging_pattern_count: int = Field(ge=0)
+    novel_count: int = Field(default=0, ge=0)
+    safety_flag_count: int = Field(default=0, ge=0)
     review_queue: List[DashboardReport]
     recent_events: List[DashboardReport]
     patterns: List[DashboardPattern]

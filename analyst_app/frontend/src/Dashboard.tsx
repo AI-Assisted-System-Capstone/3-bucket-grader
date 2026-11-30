@@ -10,7 +10,10 @@ import {
   Plus,
   RefreshCw,
   Search,
+  Sparkles,
+  Upload,
 } from "lucide-react";
+import { TIER_HELP, TIER_NAMES, TREND_WORDS, gradeText } from "./labels";
 import type { DashboardData, DashboardReport, Pattern } from "./types";
 
 function useOverview() {
@@ -81,33 +84,25 @@ function useOverview() {
 
 function PatternSummary({ pattern }: { pattern: Pattern }) {
   const trend = pattern.trend;
-  const status = pattern.trend_stale
-    ? "Past period"
-    : trend?.status || "Not evaluated";
+  const status = trend ? TREND_WORDS[trend.status] : "Not evaluated";
   return (
     <Link className="dashboard-pattern" to={"/trends/" + pattern.theme_id}>
       <div className="section-title">
-        <span
-          className={"tag " + (!pattern.trend_stale ? trend?.status || "" : "")}
-        >
-          {status}
-        </span>
+        <span className={"tag " + (trend?.status || "")}>{status}</span>
         <ArrowRight size={15} />
       </div>
       <h3>{pattern.name}</h3>
-      <div className="muted">{pattern.event_count} associated reports</div>
+      <div className="muted">{pattern.event_count} reports in this theme</div>
       {trend && (
         <p>
           <strong>{trend.current_count}</strong> in the week ending{" "}
-          {trend.period_end}
-          <br />
-          Baseline {trend.baseline_count.toFixed(1)} / week
+          {trend.period_end}, usually about {trend.baseline_count.toFixed(1)}{" "}
+          a week
         </p>
       )}
     </Link>
   );
 }
-
 function Queue({ events }: { events: DashboardReport[] }) {
   return (
     <div
@@ -125,13 +120,14 @@ function Queue({ events }: { events: DashboardReport[] }) {
           <tr>
             <th scope="col">Report / location</th>
             <th scope="col">Event date</th>
-            <th scope="col">Review status</th>
-            <th scope="col">AI signal</th>
+            <th scope="col">Priority</th>
+            <th scope="col">Your review</th>
           </tr>
         </thead>
         <tbody>
           {events.map((event) => {
             const severity = event.ai?.severity;
+            const tier = event.batch_tier || "unscored";
             return (
               <tr key={event.id}>
                 <td>
@@ -145,6 +141,21 @@ function Queue({ events }: { events: DashboardReport[] }) {
                 </td>
                 <td>{event.event_date}</td>
                 <td>
+                  <span
+                    className={"tag " + (tier === "immediate" ? "watch" : "")}
+                    title={TIER_HELP[tier]}
+                  >
+                    {tier === "immediate" && <AlertTriangle size={13} />}
+                    {TIER_NAMES[tier]}
+                  </span>
+                  {severity?.grade && (
+                    <small>AI grade {gradeText(severity.grade)}</small>
+                  )}
+                  {event.ai?.safety_flags?.map((f) => (
+                    <small key={f}>{f}</small>
+                  ))}
+                </td>
+                <td>
                   <span className="review-label">
                     {event.review_status === "reviewed" ? (
                       <>
@@ -152,32 +163,9 @@ function Queue({ events }: { events: DashboardReport[] }) {
                         Reviewed
                       </>
                     ) : (
-                      "Awaiting review"
+                      "Not yet"
                     )}
                   </span>
-                </td>
-                <td>
-                  {severity?.priority_flag ? (
-                    <span className="tag watch">
-                      <AlertTriangle size={13} />
-                      {severity.fixture
-                        ? "Fixture priority"
-                        : "Priority suggested"}
-                    </span>
-                  ) : (
-                    <span className="muted">
-                      {!event.ai || event.ai.status === "pending"
-                        ? "Pending"
-                        : event.ai.status === "failed"
-                          ? "Unavailable"
-                          : severity
-                            ? "No priority flag"
-                            : "Severity unavailable"}
-                    </span>
-                  )}
-                  {event.ai?.status === "partial" && (
-                    <small>Some analysis unavailable</small>
-                  )}
                 </td>
               </tr>
             );
@@ -195,32 +183,30 @@ export function Dashboard() {
     value === undefined ? "—" : value.toLocaleString();
   const cards = [
     {
-      label: "Awaiting review",
-      value: data?.unreviewed_count,
-      note: "No analyst decision recorded",
-      filter: "unreviewed",
-      Icon: ClipboardList,
-    },
-    {
-      label: "Priority · awaiting review",
+      label: "Review first",
       value: data?.priority_unreviewed_count,
-      note: data?.fixture_mode
-        ? "Synthetic classifier suggestions"
-        : "AI suggestions, not final decisions",
+      note: "Likely harm, or mentions a death. Not yet reviewed.",
       filter: "priority",
       Icon: AlertTriangle,
     },
     {
-      label: "Analysis issues",
-      value: data?.analysis_issue_count,
-      note: "Partial or failed AI analysis",
-      filter: "analysis_issues",
-      Icon: Layers3,
+      label: "Waiting for review",
+      value: data?.unreviewed_count,
+      note: "Every report without your decision yet",
+      filter: "unreviewed",
+      Icon: ClipboardList,
+    },
+    {
+      label: "New kinds of events",
+      value: data?.novel_count,
+      note: "Unlike anything in the past year",
+      filter: "novel",
+      Icon: Sparkles,
     },
     {
       label: "Reviewed",
       value: data?.reviewed_count,
-      note: "At least one analyst decision",
+      note: "You recorded a decision",
       filter: "reviewed",
       Icon: CheckCircle2,
     },
@@ -250,10 +236,11 @@ export function Dashboard() {
     <div className="dashboard">
       <div className="heading">
         <div>
-          <div className="eyebrow">ANALYST WORKSPACE</div>
-          <h1>Safety overview</h1>
+          <div className="eyebrow">OVERVIEW</div>
+          <h1>Safety reports</h1>
           <p>
-            Start with reports awaiting review. Explore patterns for context.
+            Upload the day's MIDAS export, then work down the review queue: the
+            reports most likely to involve harm come first.
           </p>
         </div>
         <div className="row">
@@ -261,9 +248,13 @@ export function Dashboard() {
             <RefreshCw size={16} className={busy ? "spin" : ""} />
             {busy ? "Refreshing…" : "Refresh"}
           </button>
-          <Link className="button" to="/worklist?new=1">
+          <Link className="button secondary" to="/worklist?new=1">
             <Plus size={16} />
-            New report
+            Add one report
+          </Link>
+          <Link className="button" to="/worklist?upload=1">
+            <Upload size={16} />
+            Upload MIDAS export
           </Link>
         </div>
       </div>
@@ -308,7 +299,7 @@ export function Dashboard() {
           <Link
             className={
               "metric " +
-              ((filter === "priority" || filter === "analysis_issues") &&
+              ((filter === "priority" || filter === "novel") &&
               Number(value) > 0
                 ? "attention"
                 : "")
@@ -346,7 +337,7 @@ export function Dashboard() {
               </h2>
               <p>
                 {view === "queue"
-                  ? "Priority suggestions first, then newest event date."
+                  ? "The top of the review queue: review-first reports, then the highest AI harm estimate."
                   : "Newest event dates, including reviewed reports."}
               </p>
             </div>
@@ -374,7 +365,7 @@ export function Dashboard() {
                 view === "queue" ? "/worklist?filter=unreviewed" : "/worklist"
               }
             >
-              Open worklist <ArrowRight size={14} />
+              Open review queue <ArrowRight size={14} />
             </Link>
           </div>
           {!data ? (
@@ -391,7 +382,7 @@ export function Dashboard() {
               <div className="queue-caption">
                 Showing {reports.length} of{" "}
                 {view === "queue" ? data.unreviewed_count : data.event_count}{" "}
-                reports. Open the worklist for the complete list.
+                reports. Open the review queue for the full list.
               </div>
             </>
           ) : (
@@ -404,7 +395,7 @@ export function Dashboard() {
               </h3>
               <p>
                 {data.event_count === 0
-                  ? "Add an authored synthetic report to begin."
+                  ? "Upload a MIDAS export to begin."
                   : "Every report has at least one analyst decision. You can still revisit prior reviews."}
               </p>
               <Link
@@ -425,16 +416,19 @@ export function Dashboard() {
         <aside className="dashboard-context" aria-label="Pattern context">
           <section className="panel">
             <div className="section-title">
-              <h2>Pattern context</h2>
+              <h2>Rising themes</h2>
               <Link to="/trends">
                 View all <ArrowRight size={14} />
               </Link>
             </div>
-            <p className="muted">Exploratory themes, not confirmed causes.</p>
+            <p className="muted">
+              Groups of similar reports, rising ones first. A theme shows what
+              is being reported, not why it happens.
+            </p>
             {stalePatterns && (
               <div className="stale-note">
-                Some trend periods are out of date. Open Patterns & trends to
-                rebuild before interpreting them as current signals.
+                New reports arrived since themes were last updated. Open Themes
+                & trends and choose "Update themes".
               </div>
             )}
             {!data ? (
@@ -457,16 +451,16 @@ export function Dashboard() {
           <Link className="search-shortcut" to="/search">
             <Search size={20} />
             <span>
-              <strong>Find a similar case</strong>
-              <small>Search local reports by meaning</small>
+              <strong>Search reports</strong>
+              <small>Describe an event to find similar ones</small>
             </span>
             <ArrowRight size={16} />
           </Link>
         </aside>
       </div>
       <p className="footnote">
-        AI signals support review; they do not determine the analyst’s decision.
-        “Reviewed” means a decision has been recorded, not that an event is
+        AI suggestions are a starting point; the analyst makes the decision.
+        “Reviewed” means a decision was recorded, not that the event is
         resolved.
       </p>
     </div>

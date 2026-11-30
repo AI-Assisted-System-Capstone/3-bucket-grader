@@ -1712,3 +1712,104 @@ td .tag + .tag {
 .filter-row label.checkbox input {
   min-width: 0;
 }
+
+/* Worklist as stacked cards on narrower screens, so no column is cut off. */
+@media (max-width: 1100px) {
+  .table-wrap:not(.dashboard-table) table,
+  .table-wrap:not(.dashboard-table) tbody,
+  .table-wrap:not(.dashboard-table) tr,
+  .table-wrap:not(.dashboard-table) td {
+    display: block;
+    width: 100%;
+  }
+  .table-wrap:not(.dashboard-table) thead {
+    display: none;
+  }
+  .table-wrap:not(.dashboard-table) tr {
+    border-bottom: 1px solid var(--line);
+    padding: 12px 4px;
+  }
+  .table-wrap:not(.dashboard-table) td {
+    border: 0;
+    padding: 4px 8px;
+  }
+  .table-wrap:not(.dashboard-table) td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--muted);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+}
+.flag-reason {
+  display: block;
+  color: var(--amber);
+  font-weight: 600;
+  margin-top: 4px;
+}
+td small,
+.review-label small {
+  display: block;
+}
+
+.word-list li.strong span {
+  font-weight: 700;
+}
+.grade-legend {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 12px;
+  margin: 8px 0;
+  font-size: 13px;
+}
+.grade-legend dt {
+  font-weight: 700;
+}
+.grade-legend dd {
+  margin: 0;
+}
+.rename-form {
+  margin: 12px 0 4px;
+  flex-wrap: wrap;
+}
+.link-button {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: var(--teal);
+  font-weight: 600;
+  cursor: pointer;
+}
+.ai-panel dl {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+.ai-panel dt {
+  color: var(--muted);
+  font-size: 12px;
+}
+.ai-panel dd {
+  margin: 0 0 10px;
+  font-weight: 700;
+}
+.filter-row label.checkbox input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  min-width: 16px;
+  padding: 0;
+}
+.dept {
+  padding-top: 16px;
+}
+.theme-row .truncate {
+  flex-basis: 100%;
+  text-align: left;
+  order: 3;
+}
+.panel h3 + .row + button,
+.panel .row + button.compact {
+  margin-top: 12px;
+}

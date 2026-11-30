@@ -141,8 +141,8 @@ export function ThemeTrendsPanel({
       {d && !!d.report_count && (
         <>
           <p className="muted">
-            {d.report_count} reports. Each number is how many reports in that{" "}
-            {period} belong to the theme. A{" "}
+            {themeId ? "" : `${d.report_count} reports. `}Each number is how
+            many reports in that {period} belong to the theme. A{" "}
             <b className="spike-word">boxed number</b> is a spike: well above
             the {period}s just before it.
           </p>
@@ -329,7 +329,7 @@ export function MedicationsPage() {
                 </tr>
               </thead>
               <tbody>
-                {dept.medications.map((m) => (
+                {dept.medications.slice(0, 8).map((m) => (
                   <tr key={m.medication}>
                     <td>{m.medication}</td>
                     <td className="num">{m.count}</td>
@@ -349,6 +349,11 @@ export function MedicationsPage() {
                 ))}
               </tbody>
             </table>
+            {dept.medications.length > 8 && (
+              <p className="muted">
+                and {dept.medications.length - 8} more drugs with fewer reports
+              </p>
+            )}
           </details>
         </section>
       ))}

@@ -161,7 +161,7 @@ afterEach(() => {
 describe("analyst UX regression checks", () => {
   it("shows fixture disclosures, prioritizes emerging themes, and exposes keyboard navigation", async () => {
     open("/dashboard");
-    await screen.findByText(/DEVELOPMENT FIXTURES/);
+    await screen.findByText(/Sample mode: grades and event types are made-up examples/);
     await screen.findByRole("link", { name: record.event_id });
     const cards = document.querySelectorAll(".dashboard-pattern");
     expect(cards[0].textContent).toContain("emerging theme");
@@ -175,7 +175,7 @@ describe("analyst UX regression checks", () => {
     expect(
       screen.getByRole("navigation", { name: "Main navigation" }),
     ).toBeTruthy();
-    expect(screen.getByText("Fixture priority")).toBeTruthy();
+    expect(screen.getAllByText("Review first").length).toBeGreaterThan(0);
   });
 
   it("does not misrepresent an in-flight load as an empty workspace", async () => {
@@ -240,7 +240,7 @@ describe("analyst UX regression checks", () => {
       screen.getByRole("link", { name: "Add first report" }),
     );
     expect(
-      await screen.findByRole("heading", { name: "Submit a synthetic report" }),
+      await screen.findByRole("heading", { name: "Add one report" }),
     ).toBeTruthy();
   });
 
@@ -262,8 +262,8 @@ describe("analyst UX regression checks", () => {
     );
     open("/dashboard");
     await screen.findByText("Review queue is clear");
-    expect(screen.getByText("Past period")).toBeTruthy();
-    expect(screen.getByText(/Some trend periods are out of date/)).toBeTruthy();
+    expect(screen.getByText("Rising fast")).toBeTruthy();
+    expect(screen.getByText(/New reports arrived since themes were last updated/)).toBeTruthy();
     await userEvent.click(
       screen.getByRole("button", { name: "Recent reports" }),
     );
@@ -277,7 +277,7 @@ describe("analyst UX regression checks", () => {
     open("/dashboard");
     await screen.findByRole("link", { name: record.event_id });
     await userEvent.click(
-      screen.getByRole("link", { name: /Priority · awaiting review/ }),
+      screen.getByRole("link", { name: /Review first/ }),
     );
     expect(
       (screen.getByLabelText("Show reports") as HTMLSelectElement).value,
@@ -396,15 +396,15 @@ describe("analyst UX regression checks", () => {
     await user.upload(input, file);
     expect(input.files?.[0]).toBe(file);
     fireEvent.submit(input.form!);
-    await screen.findByText("Immediate 1");
+    await screen.findByText("Review first: 1");
     expect(
-      (screen.getByLabelText("Upload batch") as HTMLSelectElement).value,
+      (screen.getByLabelText("Uploaded file") as HTMLSelectElement).value,
     ).toBe("test-batch");
     await user.click(screen.getByRole("link", { name: record.event_id }));
     await user.click(
-      await screen.findByRole("link", { name: "← Back to batch" }),
+      await screen.findByRole("button", { name: "← Back" }),
     );
-    await screen.findByText("Immediate 1");
+    await screen.findByText("Review first: 1");
   });
 
   it("keeps the batch on screen while polling and survives a failed poll", async () => {
@@ -441,15 +441,15 @@ describe("analyst UX regression checks", () => {
       return response(resolve(path, init));
     });
     open("/worklist?batch=poll-batch");
-    await screen.findByText("Analyzing this batch…");
-    expect(screen.getByText("Pending")).toBeTruthy();
+    await screen.findByText(/Grading reports/);
+    expect(screen.getAllByText("Grading…").length).toBeGreaterThan(0);
     // From here on the table must never fall back to the loading placeholder.
     let flashed = false;
     const observer = new MutationObserver(() => {
       if (screen.queryByText("Loading reports…")) flashed = true;
     });
     observer.observe(document.body, { childList: true, subtree: true });
-    await screen.findByText("Immediate 1", undefined, { timeout: 6000 });
+    await screen.findByText("Review first: 1", undefined, { timeout: 6000 });
     observer.disconnect();
     expect(polls).toBe(3);
     expect(flashed).toBe(false);
@@ -492,12 +492,12 @@ describe("analyst UX regression checks", () => {
       return response(resolve(path, init));
     });
     open("/worklist?batch=failed-batch");
-    await screen.findByText(/Batch analysis failed/);
-    expect(screen.getByText("Not analyzed")).toBeTruthy();
+    await screen.findByText(/Grading failed/);
+    expect(screen.getAllByText("Not graded").length).toBeGreaterThan(0);
     expect(screen.queryByText("Pending")).toBeNull();
-    expect(screen.getByText(/Immediate/, { selector: "td *" })).toBeTruthy();
+    expect(screen.getByText(/Review first/, { selector: "td *" })).toBeTruthy();
     await userEvent.click(
-      screen.getByRole("button", { name: "Retry batch analysis" }),
+      screen.getByRole("button", { name: "Try grading again" }),
     );
     expect((await screen.findByRole("alert")).textContent).toMatch(
       /already running or complete/,
@@ -575,21 +575,20 @@ describe("analyst UX regression checks", () => {
     );
     const user = userEvent.setup();
     open("/worklist");
-    await user.click(screen.getByRole("button", { name: "New report" }));
-    await user.type(
-      screen.getByLabelText("Source event ID *"),
-      record.event_id,
-    );
+    await user.click(screen.getByRole("button", { name: "Add one report" }));
+    expect((screen.getByLabelText("Report ID *") as HTMLInputElement).value).toMatch(/^MANUAL-/);
+    await user.clear(screen.getByLabelText("Report ID *"));
+    await user.type(screen.getByLabelText("Report ID *"), record.event_id);
     await user.type(screen.getByLabelText("Event date *"), record.event_date);
     await user.type(
       screen.getByLabelText("Report narrative *"),
       record.event_comments,
     );
     await user.click(
-      screen.getByRole("button", { name: "Save report & queue analysis" }),
+      screen.getByRole("button", { name: "Save and grade" }),
     );
     const pending = screen.getByRole("button", {
-      name: "Saving report…",
+      name: "Saving…",
     }) as HTMLButtonElement;
     expect(pending.disabled).toBe(true);
     await user.click(pending);
@@ -599,7 +598,7 @@ describe("analyst UX regression checks", () => {
     finish(response(record));
     await screen.findByRole("heading", { name: record.event_id });
     expect(
-      screen.getByRole("link", { name: "Event worklist" }).className,
+      screen.getByRole("link", { name: "Review queue" }).className,
     ).toContain("active");
   });
 
@@ -607,22 +606,22 @@ describe("analyst UX regression checks", () => {
     open("/events/test-event");
     await screen.findByRole("heading", { name: record.event_id });
     const user = userEvent.setup();
-    expect(
-      (screen.getByLabelText("Confirmed grade") as HTMLSelectElement).value,
-    ).toBe("");
-    expect(
-      (screen.getByLabelText("Confirmed grade") as HTMLSelectElement).required,
-    ).toBe(true);
-    await user.selectOptions(screen.getByLabelText("Confirmed grade"), "B2");
-    await user.selectOptions(screen.getByLabelText("Confirmed type"), "ME");
-    await user.click(
-      screen.getByRole("button", { name: "Record analyst decision" }),
-    );
-    await screen.findByText("Grade B2 · ME");
+    const grade = () => screen.getByLabelText(/^Grade/) as HTMLSelectElement;
+    expect(grade().value).toBe("");
+    expect(grade().required).toBe(true);
+    expect(screen.getByText(/AI suggested E – Temporary harm, treated/)).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Use the AI's suggestion" }));
+    expect(grade().value).toBe("E");
+    await user.selectOptions(grade(), "B2");
+    await user.selectOptions(screen.getByLabelText(/^Event type/), "ME");
+    await user.click(screen.getByRole("button", { name: "Save decision" }));
+    await screen.findByText("Grade B2 – Near miss, caught on purpose");
+    expect(screen.getByText("Event type: Medication error")).toBeTruthy();
+    await screen.findByText(/Decision saved/);
     expect(document.querySelector(".grade > strong")?.textContent).toBe("E");
-    expect(screen.getByText("Synthetic fixture—not a prediction")).toBeTruthy();
+    expect(screen.getByText("Sample mode: not a real prediction")).toBeTruthy();
     expect(
-      screen.getByText("Inspect grade probabilities").closest("details")?.open,
+      screen.getByText("How sure is the AI about each grade?").closest("details")?.open,
     ).toBe(false);
   });
 
@@ -638,11 +637,10 @@ describe("analyst UX regression checks", () => {
       return response(resolve(path, init));
     });
     open("/worklist");
-    await screen.findByText("Novel event");
+    await screen.findByText("New kind of event");
     cleanup();
     open("/events/test-event");
-    await screen.findByText(/Nothing in the past year/);
-    expect(screen.getByText(/closest similarity 0\.61, below 0\.75/)).toBeTruthy();
+    await screen.findByText(/Nothing from the\s+past year reads much like this report/);
   });
 
   it("lists the words that raised and lowered the harm score", async () => {
@@ -660,20 +658,16 @@ describe("analyst UX regression checks", () => {
     open("/events/test-event");
     await screen.findByText("Why this score");
     expect(screen.getByText("laceration")).toBeTruthy();
-    expect(screen.getByText("+1.6 pts")).toBeTruthy();
-    expect(screen.getByText("−0.2 pts")).toBeTruthy();
+    // a word that barely moved the score is left out as noise
+    expect(screen.queryByText("bathroom")).toBeNull();
+    expect(screen.getByText("laceration").closest("li")?.getAttribute("title")).toMatch(/1\.6 points/);
   });
 
-  it("applies similar-report count deliberately instead of on every keystroke", async () => {
+  it("changes how many similar reports are shown", async () => {
     open("/events/test-event");
     await screen.findByLabelText("Number of similar reports");
     const user = userEvent.setup();
-    await user.clear(screen.getByLabelText("Number of similar reports"));
-    await user.type(screen.getByLabelText("Number of similar reports"), "25");
-    expect(
-      fetchMock.mock.calls.some(([path]) => path.endsWith("top_n=25")),
-    ).toBe(false);
-    await user.click(screen.getByRole("button", { name: "Apply" }));
+    await user.selectOptions(screen.getByLabelText("Number of similar reports"), "25");
     await waitFor(() =>
       expect(
         fetchMock.mock.calls.some(([path]) => path.endsWith("top_n=25")),
@@ -683,20 +677,20 @@ describe("analyst UX regression checks", () => {
 
   it("keeps maintenance collapsed and removes the outdated queued notice on refresh", async () => {
     open("/trends");
-    await screen.findByText("Pattern maintenance");
-    const summary = screen.getByText("Pattern maintenance");
+    await screen.findByText("Update themes after uploading reports");
+    const summary = screen.getByText("Update themes after uploading reports");
     expect(summary.closest("details")?.open).toBe(false);
     await userEvent.click(summary);
     await userEvent.click(
-      screen.getByRole("button", { name: "Rebuild patterns" }),
+      screen.getByRole("button", { name: "Update themes" }),
     );
     await screen.findByText(
-      "Rebuild queued. Refresh to check completed patterns.",
+      "Updating themes. This takes about a minute; then press Refresh.",
     );
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
     expect(
       screen.queryByText(
-        "Rebuild queued. Refresh to check completed patterns.",
+        "Updating themes. This takes about a minute; then press Refresh.",
       ),
     ).toBeNull();
   });

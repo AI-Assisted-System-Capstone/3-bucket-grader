@@ -42,6 +42,16 @@ import type {
   WordEffect,
 } from "./types";
 import { Dashboard } from "./Dashboard";
+import {
+  EVENT_TYPES,
+  GRADE_NAMES,
+  HARM_GRADES,
+  TIER_HELP,
+  TIER_NAMES,
+  TREND_WORDS,
+  eventTypeName,
+  gradeText,
+} from "./labels";
 import { MedicationsPage, ThemeTrendsPanel } from "./Insights";
 import "./styles.css";
 
@@ -139,12 +149,15 @@ const patternOrder = (a: Pattern, b: Pattern) => {
   );
 };
 export const pct = (n: number) => `${(n * 100).toFixed(1)}%`;
+// Percentages on tiny counts mislead (3 vs 0.4 is "+700%"), so small themes get words.
 const change = (t: Trend) =>
-  t.percent_change === null
-    ? t.current_count
-      ? "New from zero"
-      : "No baseline activity"
-    : `${t.percent_change >= 0 ? "+" : ""}${t.percent_change.toFixed(0)}%`;
+  t.baseline_count < 1 || t.current_count < 5
+    ? t.current_count > t.baseline_count
+      ? "Up from usual"
+      : t.current_count < t.baseline_count
+        ? "Down from usual"
+        : "Same as usual"
+    : `${t.percent_change! >= 0 ? "+" : ""}${t.percent_change!.toFixed(0)}% vs usual`;
 export function ErrorNote({ text }: { text: string }) {
   return text ? (
     <div role="alert" className="error">
@@ -229,20 +242,27 @@ function harmShare(grades: Record<string, number> = {}) {
   const harmed = scored
     .filter(([g]) => ["E", "F", "G", "H", "I"].includes(g))
     .reduce((sum, [, n]) => sum + n, 0);
-  return `${Math.round((harmed / total) * 100)}% suggested harm (E–I) · ${total} scored`;
+  return `AI suggests harm (grade E–I) for ${Math.round((harmed / total) * 100)}% of its ${total} reports`;
 }
 
-// Each word with how many percentage points it moved the harm score.
-function WordList({ words, sign }: { words: WordEffect[]; sign: string }) {
+// The words that moved the harm score most. Tiny effects and bare numbers
+// ("02", "00") are noise to a reader, so they are left out; strength is shown
+// by weight, not by a number.
+function WordList({ words }: { words: WordEffect[] }) {
+  const shown = words.filter(
+    (w) => Math.abs(w.effect) >= 0.005 && !/^[\d\s.:-]+$/.test(w.term),
+  );
+  if (!shown.length) return <p className="muted">No single word stood out.</p>;
+  const top = Math.max(...shown.map((w) => Math.abs(w.effect)));
   return (
     <ul className="word-list">
-      {words.map((w) => (
-        <li key={w.term}>
+      {shown.map((w) => (
+        <li
+          key={w.term}
+          className={Math.abs(w.effect) >= top / 2 ? "strong" : ""}
+          title={`Moved the harm score by ${(Math.abs(w.effect) * 100).toFixed(1)} points out of 100`}
+        >
           <span>{w.term}</span>
-          <small>
-            {sign}
-            {Math.abs(w.effect * 100).toFixed(1)} pts
-          </small>
         </li>
       ))}
     </ul>
@@ -261,9 +281,7 @@ function PatternCard({ pattern }: { pattern: Pattern }) {
           <Layers3 size={18} />
         </span>
         <Tag kind={t?.status}>
-          {t?.status === "emerging"
-            ? "Emerging pattern"
-            : t?.status || "Awaiting baseline"}
+          {t ? TREND_WORDS[t.status] : "Not enough history"}
         </Tag>
       </div>
       <h3>{pattern.name}</h3>
@@ -277,28 +295,22 @@ function PatternCard({ pattern }: { pattern: Pattern }) {
           <div className="pattern-stats">
             <span>
               <b>{t.current_count}</b>
-              <small>Last complete week</small>
+              <small>Last full week</small>
             </span>
             <span>
               <b>{t.baseline_count.toFixed(1)}</b>
-              <small>Weekly baseline</small>
+              <small>Usual per week</small>
             </span>
             <span className="growth">{change(t)}</span>
           </div>
         </>
       )}
       <div className="card-footer">
-        Explore associated cases <ArrowUpRight size={16} />
+        Open theme <ArrowUpRight size={16} />
       </div>
     </Link>
   );
 }
-const batchTiers = {
-  immediate: "Immediate",
-  secondary: "Secondary",
-  unscored: "Unscored",
-  routine: "Routine",
-} as const;
 
 function EventTable({
   events,
@@ -329,97 +341,100 @@ function EventTable({
         </caption>
         <thead>
           <tr>
-            <th>Event</th>
+            <th>Report</th>
             <th>Date / location</th>
-            <th>AI event type</th>
-            <th>AI severity</th>
-            <th>{batchId ? "Batch review tier" : "AI review signal"}</th>
-            <th>Analyst review</th>
+            <th>Priority</th>
+            <th>AI suggestion</th>
+            <th>Your review</th>
           </tr>
         </thead>
         <tbody>
-          {events.map((e) => (
-            <tr
-              key={e.id}
-              className={e.ai?.severity?.priority_flag ? "priority-row" : ""}
-            >
-              <td>
-                <Link
-                  className="event-link"
-                  to={
-                    "/events/" +
-                    e.id +
-                    (batchId ? `?batch=${encodeURIComponent(batchId)}` : "")
-                  }
-                >
-                  {e.event_id}
-                  <ChevronRight size={14} />
-                </Link>
-                <span className="truncate">{e.event_comments}</span>
-              </td>
-              <td>
-                {e.event_date}
-                <small>{e.location_name || "Not supplied"}</small>
-              </td>
-              <td>
-                {e.ai?.event_type?.event_type_label || "Unavailable / pending"}
-              </td>
-              <td>
-                {e.ai?.severity ? (
-                  <Tag>
-                    Grade {e.ai.severity.grade} ·{" "}
-                    {pct(e.ai.severity.harm_probability_calibrated)} harm
-                  </Tag>
-                ) : (
-                  "—"
-                )}
-              </td>
-              <td>
-                {batchId ? (
-                  <Tag
-                    kind={e.batch_tier === "immediate" ? "watch" : undefined}
+          {events.map((e) => {
+            const tier = e.batch_tier || "";
+            const sev = e.ai?.severity;
+            return (
+              <tr key={e.id} className={tier === "immediate" ? "priority-row" : ""}>
+                <td data-label="Report">
+                  <Link
+                    className="event-link"
+                    to={
+                      "/events/" +
+                      e.id +
+                      (batchId ? `?batch=${encodeURIComponent(batchId)}` : "")
+                    }
                   >
-                    {e.batch_tier
-                      ? batchTiers[e.batch_tier]
-                      : batchProcessing
-                        ? "Pending"
-                        : "Not analyzed"}
-                    {e.ai?.severity?.fixture ? " · Fixture" : ""}
+                    {e.event_id}
+                    <ChevronRight size={14} />
+                  </Link>
+                  <span className="truncate">{e.event_comments}</span>
+                </td>
+                <td data-label="Date / location">
+                  {e.event_date}
+                  <small>{e.location_name || "Location not supplied"}</small>
+                </td>
+                <td data-label="Priority">
+                  <Tag kind={tier === "immediate" ? "watch" : undefined}>
+                    <span title={TIER_HELP[tier] || ""}>
+                      {tier === "immediate" && <AlertTriangle size={13} />}
+                      {tier
+                        ? TIER_NAMES[tier]
+                        : batchProcessing || e.ai?.status === "pending"
+                          ? "Grading…"
+                          : "Not graded"}
+                    </span>
                   </Tag>
-                ) : e.ai?.severity?.priority_flag ? (
-                  <Tag kind="watch">
-                    <AlertTriangle size={13} />
-                    {e.ai.severity.fixture
-                      ? "Fixture priority"
-                      : "Priority suggested"}
-                  </Tag>
-                ) : (
-                  <Tag>
-                    {e.ai?.status === "complete"
-                      ? "No priority flag"
-                      : e.ai?.status || "Unanalyzed"}
-                  </Tag>
-                )}
-                {e.ai?.novelty?.novel && <Tag kind="watch">Novel event</Tag>}
-              </td>
-              <td>
-                <span className="review-label">
-                  {e.review_status === "reviewed" ? (
+                  {e.ai?.safety_flags?.map((f) => (
+                    <small key={f} className="flag-reason">
+                      {f}
+                    </small>
+                  ))}
+                  {e.ai?.novelty?.novel && (
+                    <Tag kind="watch">New kind of event</Tag>
+                  )}
+                </td>
+                <td data-label="AI suggestion">
+                  {sev ? (
                     <>
-                      <CheckCircle2 size={14} />
-                      Reviewed
+                      <b>Grade {gradeText(sev.grade)}</b>
+                      <small>
+                        Chance of harm {pct(sev.harm_probability_calibrated)}
+                        {sev.fixture ? " · sample" : ""}
+                      </small>
+                      {e.ai?.event_type && (
+                        <small>{e.ai.event_type.event_type_label}</small>
+                      )}
                     </>
                   ) : (
-                    "Awaiting review"
+                    <span className="muted">
+                      {e.ai?.status === "failed" ? "AI could not finish" : "—"}
+                    </span>
                   )}
-                </span>
-              </td>
-            </tr>
-          ))}
+                </td>
+                <td data-label="Your review">
+                  <span className="review-label">
+                    {e.review_status === "reviewed" ? (
+                      <>
+                        <CheckCircle2 size={14} />
+                        Reviewed
+                        {e.analyst_decisions?.length ? (
+                          <small>
+                            You: grade{" "}
+                            {e.analyst_decisions[e.analyst_decisions.length - 1].grade}
+                          </small>
+                        ) : null}
+                      </>
+                    ) : (
+                      "Not yet"
+                    )}
+                  </span>
+                </td>
+              </tr>
+            );
+          })}
         </tbody>
       </table>
       {!events.length && (
-        <Empty text="No reports yet. Add a synthetic report to begin." />
+        <Empty text="No reports yet. Upload a MIDAS export to begin." />
       )}
     </div>
   );
@@ -430,10 +445,11 @@ function Worklist() {
   const batchId = params.get("batch") || "";
   const filters: Record<string, string> = {
     all: "All reports",
-    unreviewed: "Awaiting review",
-    priority: "Priority · awaiting review",
+    priority: "Review first, not yet reviewed",
+    unreviewed: "Not yet reviewed",
+    novel: "New kinds of events",
     reviewed: "Reviewed",
-    analysis_issues: "Analysis issues",
+    analysis_issues: "AI could not finish",
   };
   const filter = Object.hasOwn(filters, params.get("filter") || "")
     ? params.get("filter")!
@@ -453,7 +469,7 @@ function Worklist() {
     [show, setShow] = useState(params.get("new") === "1"),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
-  const [showUpload, setShowUpload] = useState(false),
+  const [showUpload, setShowUpload] = useState(params.get("upload") === "1"),
     [uploading, setUploading] = useState(false),
     [retrying, setRetrying] = useState(false);
   const history = useLoad<Batch[]>("/batches", tick, true);
@@ -550,9 +566,9 @@ function Worklist() {
   return (
     <>
       <Heading
-        eyebrow="ANALYST WORKSPACE"
-        title="Safety event worklist"
-        description="Review the report, consider the suggestions, record your decision."
+        eyebrow="REVIEW QUEUE"
+        title="Review queue"
+        description="Work from the top: open a report, read it, check the AI's suggestion and record your decision. Reports most likely to involve harm are listed first."
         action={
           <div className="row">
             <button
@@ -566,7 +582,7 @@ function Worklist() {
               }}
             >
               <Upload size={16} />
-              {showUpload ? "Cancel upload" : "Upload MIDAS export"}
+              {showUpload ? "Close upload" : "Upload MIDAS export"}
             </button>
             <button
               className="secondary"
@@ -580,7 +596,7 @@ function Worklist() {
               }}
             >
               {show ? <X size={16} /> : <Plus size={16} />}
-              {show ? "Cancel new report" : "New report"}
+              {show ? "Close" : "Add one report"}
             </button>
           </div>
         }
@@ -595,8 +611,9 @@ function Worklist() {
         >
           <h2>Upload a MIDAS export</h2>
           <p className="muted">
-            Choose an .xlsx workbook with up to 500 reports on the first sheet.
-            The local app analyzes the reports and saves a timestamped batch.
+            Choose the Excel (.xlsx) export, up to 500 reports on the first
+            sheet. Each report is graded and ranked in a minute or two. Reports
+            already in the queue are skipped.
           </p>
           <label>
             Excel export
@@ -617,7 +634,7 @@ function Worklist() {
       )}
       <div className="worklist-toolbar">
         <label className="inline">
-          Upload batch
+          Uploaded file
           <select
             value={batchId}
             onChange={(e) => {
@@ -625,9 +642,9 @@ function Worklist() {
               setParams(e.target.value ? { batch: e.target.value } : {});
             }}
           >
-            <option value="">Entire worklist</option>
+            <option value="">All uploads</option>
             {batchId && !history.data?.some((item) => item.id === batchId) && (
-              <option value={batchId}>Selected batch</option>
+              <option value={batchId}>Selected upload</option>
             )}
             {history.data?.map((item) => (
               <option value={item.id} key={item.id}>
@@ -652,9 +669,7 @@ function Worklist() {
                 ))}
               </select>
             </label>
-            <span className="muted">
-              Filters apply to the entire workspace, not just this page.
-            </span>
+
           </>
         )}
       </div>
@@ -663,49 +678,54 @@ function Worklist() {
       )}
       {batch && (
         <section className="panel report-form" aria-label="Batch summary">
-          <h2>Batch uploaded {new Date(batch.uploaded_at).toLocaleString()}</h2>
+          <h2>Uploaded {new Date(batch.uploaded_at).toLocaleString()}</h2>
           <p>
-            {batch.report_count} reports · {batch.new_count} added to the
-            worklist
+            {batch.report_count} reports in the file · {batch.new_count} new
+            {batch.report_count > batch.new_count &&
+              ` · ${batch.report_count - batch.new_count} already in the queue (skipped)`}
           </p>
-          {batch.fixture_mode && (
-            <Tag kind="watch">Synthetic classifier fixtures</Tag>
-          )}
+          {batch.fixture_mode && <Tag kind="watch">Sample mode</Tag>}
           {batch.status === "processing" && (
-            <Loading text="Analyzing this batch…" />
+            <Loading
+              text={
+                batch.analyzed_count != null
+                  ? `Grading reports: ${batch.analyzed_count} of ${batch.report_count} done…`
+                  : "Grading reports…"
+              }
+            />
           )}
           {batch.status === "complete" && (
             <>
-              <div className="row" aria-label="Review tier counts">
-                {Object.entries(batchTiers).map(([tier, label]) => (
+              <div className="row" aria-label="Priority counts">
+                {Object.entries(TIER_NAMES).map(([tier, label]) => (
                   <Tag
                     key={tier}
                     kind={tier === "immediate" ? "watch" : undefined}
                   >
-                    {label} {batch.counts[tier as keyof typeof batchTiers] ?? 0}
+                    {label}: {batch.counts[tier as keyof typeof batch.counts] ?? 0}
                   </Tag>
                 ))}
               </div>
               <p className="muted">
-                Immediate follows the model’s priority flag. Unflagged grade D
-                or higher is secondary. Lower grades are routine. Unscored
-                reports need manual review.
+                Review first: likely harm, or mentions a death or cardiac
+                arrest. Review next: grade D or above. Routine: grade C or
+                below. Hover a label in the table for details.
               </p>
             </>
           )}
           {(batch.status === "failed" || batch.status === "interrupted") && (
             <>
               <p role="status">
-                Batch analysis{" "}
+                Grading{" "}
                 {batch.status === "failed" ? "failed" : "was interrupted"}. The
-                imported reports are saved.
+                reports are saved; try again.
               </p>
               <button
                 className="secondary"
                 disabled={retrying}
                 onClick={retryBatch}
               >
-                Retry batch analysis
+                Try grading again
               </button>
             </>
           )}
@@ -718,15 +738,21 @@ function Worklist() {
           onSubmit={submit}
           aria-busy={busy}
         >
-          <h2>Submit a synthetic report</h2>
+          <h2>Add one report</h2>
           <p className="muted">
-            Prototype workspace. Use authored synthetic examples only. Fields
-            marked * are required.
+            For a single report that is not in an export. Fields marked * are
+            required. Use made-up examples only in this prototype.
           </p>
           <div className="form-grid">
             <label>
-              Source event ID *
-              <input name="event_id" required maxLength={100} autoFocus />
+              Report ID *
+              <input
+                name="event_id"
+                required
+                maxLength={100}
+                autoFocus
+                defaultValue={"MANUAL-" + Date.now().toString(36).toUpperCase()}
+              />
             </label>
             <label>
               Event date *
@@ -752,7 +778,7 @@ function Worklist() {
           </label>
           <div className="form-actions">
             <button disabled={busy}>
-              {busy ? "Saving report…" : "Save report & queue analysis"}
+              {busy ? "Saving…" : "Save and grade"}
             </button>
           </div>
         </form>
@@ -873,7 +899,7 @@ function Matches({
         <p className="muted">
           {historical
             ? "No earlier reports from the past year to compare with."
-            : "No matching reports. Try different words or remove a filter."}
+            : "No close matches. Try describing what happened in a few plain words, or remove a filter."}
         </p>
       )}
     </ol>
@@ -883,6 +909,8 @@ const grades = ["A", "B1", "B2", "C", "D", "E", "F", "G", "H", "I"],
   codes = ["ADR", "C", "E", "EQ", "FALL", "I", "ME", "O", "SH", "SI", "T"];
 function EventDetail() {
   const { id } = useParams();
+  const location = useLocation(),
+    navigate = useNavigate();
   const [params] = useSearchParams();
   const batchId = params.get("batch");
   const [tick, setTick] = useState(0),
@@ -897,9 +925,12 @@ function EventDetail() {
     matches = useLoad<Match[]>(`/events/${id}/similar?top_n=${n}`, tick);
   const r = report.data,
     a = ai.data;
+  const [nextId, setNextId] = useState<string | null>(null);
+  const decisionForm = useRef<HTMLFormElement>(null);
   useEffect(() => {
     setNotice("");
     setError("");
+    setNextId(null);
   }, [id]);
   async function feedback(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -910,7 +941,10 @@ function EventDetail() {
     const f = new FormData(e.currentTarget);
     try {
       await api(`/events/${id}/feedback`, Object.fromEntries(f));
-      setNotice("Analyst decision saved separately from AI suggestions.");
+      const next = await api<{ items: Event[] }>(
+        "/events?filter=unreviewed&limit=2",
+      );
+      setNextId(next.items.find((e) => e.id !== id)?.id || "");
       setTick(tick + 1);
     } catch (e) {
       setError((e as Error).message);
@@ -934,23 +968,33 @@ function EventDetail() {
   }
   return (
     <>
-      <Link
-        className="back"
-        to={
-          batchId
-            ? `/worklist?batch=${encodeURIComponent(batchId)}`
-            : "/worklist"
-        }
-      >
-        {batchId ? "← Back to batch" : "← Back to worklist"}
-      </Link>
+      {location.key !== "default" ? (
+        <button className="back link-button" onClick={() => navigate(-1)}>
+          ← Back
+        </button>
+      ) : (
+        <Link
+          className="back"
+          to={
+            batchId
+              ? `/worklist?batch=${encodeURIComponent(batchId)}`
+              : "/worklist"
+          }
+        >
+          ← Review queue
+        </Link>
+      )}
       <Heading
         eyebrow="EVENT REVIEW"
         title={
           r?.event_id ||
           (report.error ? "Report unavailable" : "Loading report…")
         }
-        description="Read the original report alongside independent AI suggestions."
+        description={
+          report.error
+            ? "We couldn't find this report. The link may be wrong, or the report was removed."
+            : "Read the report, check the AI's suggestion, then record your decision."
+        }
         action={
           <div className="row">
             <button
@@ -962,14 +1006,19 @@ function EventDetail() {
               Refresh
             </button>
             {r && (
-              <a className="button" href="#analyst-decision">
-                Record decision <ArrowRight size={16} />
+              <a className="button secondary" href="#analyst-decision">
+                Skip to decision <ArrowRight size={16} />
               </a>
             )}
           </div>
         }
       />
-      <ErrorNote text={error || report.error || ai.error} />
+      <ErrorNote text={error || (r ? ai.error : "")} />
+      {report.error && (
+        <Link className="button" to="/worklist">
+          Go to the review queue
+        </Link>
+      )}
       {report.loading && <Loading text="Loading report…" />}
       {notice && (
         <div className="notice" role="status">
@@ -981,8 +1030,7 @@ function EventDetail() {
           <div>
             <section className="panel">
               <div className="section-title">
-                <h2>Report narrative</h2>
-                <Tag>Source report</Tag>
+                <h2>What the reporter wrote</h2>
               </div>
               <p className="narrative">{r.event_comments}</p>
               <div className="metadata">
@@ -1013,12 +1061,14 @@ function EventDetail() {
                       .filter(Boolean)
                       .join(" · "),
                   ],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <small>{k}</small>
-                    <b className={!v ? "muted" : ""}>{v || "Not supplied"}</b>
-                  </div>
-                ))}
+                ]
+                  .filter(([, v]) => v)
+                  .map(([k, v]) => (
+                    <div key={k}>
+                      <small>{k}</small>
+                      <b>{v}</b>
+                    </div>
+                  ))}
               </div>
             </section>
             {r.facts && (
@@ -1059,7 +1109,7 @@ function EventDetail() {
             )}
             <section className="panel">
               <div className="section-title">
-                <h2>Similar historical reports</h2>
+                <h2>Similar earlier reports</h2>
                 <form
                   className="row"
                   onSubmit={(event) => {
@@ -1068,31 +1118,34 @@ function EventDetail() {
                   }}
                 >
                   <label className="inline">
-                    Results{" "}
-                    <input
+                    Show{" "}
+                    <select
                       aria-label="Number of similar reports"
-                      type="number"
-                      min={1}
-                      max={10000}
-                      required
                       value={requestedN}
-                      onChange={(e) => setRequestedN(e.target.value)}
-                    />
+                      onChange={(e) => {
+                        setRequestedN(e.target.value);
+                        setN(Number(e.target.value));
+                      }}
+                    >
+                      {[5, 10, 25].map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <button className="secondary compact">Apply</button>
                 </form>
               </div>
               <p className="muted">
-                Reports from the year before this one. Cosine similarity
-                describes text resemblance, not a shared cause.
+                Reports from up to a year before this one that describe a
+                similar event, closest first. Similar does not mean same cause.
               </p>
               {a?.novelty?.novel && (
                 <p className="callout">
-                  <Tag kind="watch">Novel event</Tag> Nothing in the past year
-                  closely matches this report (closest similarity{" "}
-                  {a.novelty.nearest_similarity.toFixed(2)}, below{" "}
-                  {a.novelty.threshold.toFixed(2)}). It may be a new kind of
-                  event.
+                  <Tag kind="watch">New kind of event</Tag> Nothing from the
+                  past year reads much like this report. It may be a kind of
+                  event the hospital has not seen recently, so it is worth a
+                  close look.
                 </p>
               )}
               <ErrorNote text={matches.error} />
@@ -1102,31 +1155,32 @@ function EventDetail() {
               {matches.data && <Matches matches={matches.data} />}
             </section>
             <section className="panel">
-              <h2>Recurring themes & trend context</h2>
-              {a?.themes.map((m) => (
-                <Link
-                  className="theme-row"
-                  to={"/trends/" + m.theme_id}
-                  key={m.theme_id}
-                >
-                  <Layers3 size={16} />
-                  {m.label}
-                  <span>{m.membership_score.toFixed(3)}</span>
-                  <Tag
-                    kind={
-                      a.trend_context.find((t) => t.theme_id === m.theme_id)
-                        ?.status
-                    }
+              <h2>Part of these themes</h2>
+              <p className="muted">
+                Groups of reports that describe similar events. Open one to see
+                how often it happens.
+              </p>
+              {a?.themes.map((m) => {
+                const status = a.trend_context.find(
+                  (t) => t && t.theme_id === m.theme_id,
+                )?.status;
+                return (
+                  <Link
+                    className="theme-row"
+                    to={"/trends/" + m.theme_id}
+                    key={m.theme_id}
                   >
-                    {a.trend_context.find((t) => t.theme_id === m.theme_id)
-                      ?.status || "Not evaluated"}
-                  </Tag>
-                </Link>
-              ))}
+                    <Layers3 size={16} />
+                    {m.label}
+                    <span className="muted">
+                      {m.membership_score >= 0.85 ? "strong fit" : "fits"}
+                    </span>
+                    {status && <Tag kind={status}>{TREND_WORDS[status]}</Tag>}
+                  </Link>
+                );
+              })}
               {!ai.loading && !ai.error && !a?.themes.length && (
-                <p className="muted">
-                  No theme membership above the configured threshold.
-                </p>
+                <p className="muted">Not part of any theme yet.</p>
               )}
             </section>
           </div>
@@ -1136,10 +1190,14 @@ function EventDetail() {
                 <h2>
                   <Activity size={18} /> AI suggestions
                 </h2>
-                <Tag>{a?.status || "Pending"}</Tag>
+                <Tag>
+                  {{ complete: "Done", partial: "Partly done", failed: "Failed", pending: "Working…" }[
+                    a?.status || "pending"
+                  ] || a?.status}
+                </Tag>
               </div>
               <p className="muted">
-                Independent models. Requires human review.
+                A starting point for your review, not a decision.
               </p>
               {ai.loading && <Loading text="Loading suggestions…" />}
               {a?.severity ? (
@@ -1147,76 +1205,106 @@ function EventDetail() {
                   <div className="grade">
                     <strong>{a.severity.grade}</strong>
                     <div>
-                      Suggested PSRS grade
-                      <small>
-                        Most likely group:{" "}
-                        {BUCKET_NAMES[a.severity.bucket] || a.severity.bucket}
-                      </small>
+                      Suggested grade
+                      <small>{GRADE_NAMES[a.severity.grade]}</small>
                     </div>
                   </div>
                   {a.severity.fixture && (
-                    <Tag kind="watch">Synthetic fixture—not a prediction</Tag>
+                    <Tag kind="watch">Sample mode: not a real prediction</Tag>
                   )}
                   <dl>
-                    <dt>Raw triage score</dt>
-                    <dd>{a.severity.triage_score_raw.toFixed(3)}</dd>
-                    <dt>
-                      {a.severity.fixture
-                        ? "Fixture harm value"
-                        : "Calibrated harm probability"}
-                    </dt>
+                    <dt>Chance of harm (AI estimate)</dt>
                     <dd>{pct(a.severity.harm_probability_calibrated)}</dd>
-                    <dt>Priority review</dt>
+                    <dt>Priority</dt>
                     <dd>
-                      {a.severity.priority_flag ? "Suggested" : "Not flagged"}
+                      {a.safety_flags?.length
+                        ? "Review first: " + a.safety_flags.join(", ").toLowerCase()
+                        : a.severity.priority_flag
+                          ? "Review first: harm estimate is above the review cutoff"
+                          : HARM_GRADES.includes(a.severity.grade) ||
+                              a.severity.grade === "D"
+                            ? "Review next"
+                            : "Routine"}
                     </dd>
                   </dl>
+                  {(HARM_GRADES.includes(a.severity.grade) !==
+                    a.severity.harm_probability_calibrated >= 0.5 ||
+                    (!!a.safety_flags?.length &&
+                      !HARM_GRADES.includes(a.severity.grade))) && (
+                    <p className="callout">
+                      The suggested grade and the chance of harm point in
+                      different directions, so the AI is unsure about this
+                      report. Read the narrative closely.
+                    </p>
+                  )}
                   {!!a.severity.harm_words?.length && (
                     <div className="why-flagged">
                       <h3>Why this score</h3>
                       <p className="muted">
-                        Words in this report that raised the harm score most.
-                        They show what the model weighed, not the cause of
-                        the event.
+                        Words in this report that pushed the AI toward harm.
+                        They show what the AI noticed, not what caused the
+                        event, and it does not understand "not" or "no".
                       </p>
-                      <WordList words={a.severity.harm_words} sign="+" />
-                      {!!a.severity.safe_words?.length && (
+                      <WordList words={a.severity.harm_words} />
+                      {!!a.severity.safe_words?.filter((w) => Math.abs(w.effect) >= 0.005).length && (
                         <>
-                          <p className="muted">Words that lowered it:</p>
-                          <WordList words={a.severity.safe_words} sign="−" />
+                          <p className="muted">Words that pushed it away from harm:</p>
+                          <WordList words={a.severity.safe_words} />
                         </>
                       )}
                     </div>
                   )}
                   <details>
-                    <summary>Inspect grade probabilities</summary>
+                    <summary>What do the grades mean?</summary>
+                    <dl className="grade-legend">
+                      {Object.entries(GRADE_NAMES).map(([g, name]) => (
+                        <React.Fragment key={g}>
+                          <dt>{g}</dt>
+                          <dd>{name}</dd>
+                        </React.Fragment>
+                      ))}
+                    </dl>
+                    <p className="muted">E to I count as harm.</p>
+                  </details>
+                  <details>
+                    <summary>How sure is the AI about each grade?</summary>
                     <Distribution
-                      title="Grade probabilities"
+                      title="Chance of each grade"
                       values={a.severity.grade_probabilities}
+                      order="grade"
+                      percent
                     />
+                    <p className="muted">
+                      Review-cutoff score (technical):{" "}
+                      {a.severity.triage_score_raw.toFixed(3)}
+                    </p>
                   </details>
                 </>
               ) : (
                 !ai.loading && (
                   <p className="unavailable">
-                    Severity model unavailable or pending.
+                    {a?.status === "pending"
+                      ? "Grading… press Refresh in a moment."
+                      : "The AI could not grade this report."}
                   </p>
                 )
               )}
               <hr />
-              <h3>Event-type suggestion</h3>
+              <h3>Suggested event type</h3>
               {a?.event_type ? (
                 <>
                   <b>{a.event_type.event_type_label}</b>
-                  <p>
-                    {pct(a.event_type.confidence)} model confidence
-                    {a.event_type.fixture ? " · FIXTURE" : ""}
+                  <p className="muted">
+                    AI is {pct(a.event_type.confidence)} sure
+                    {a.event_type.fixture ? " · sample" : ""}
                   </p>
                 </>
               ) : (
                 !ai.loading && (
                   <p className="unavailable">
-                    Event-type model unavailable or pending.
+                    {a?.status === "pending"
+                      ? "Working on it…"
+                      : "Event-type AI is not installed."}
                   </p>
                 )
               )}
@@ -1229,15 +1317,18 @@ function EventDetail() {
                     : ""
                 }
               />
-              <button
-                className="secondary"
-                onClick={analyze}
-                disabled={analyzing || ai.loading}
-              >
-                {analyzing ? "Queuing…" : "Queue analysis"}
-              </button>
               <details>
-                <summary>Model versions & timestamp</summary>
+                <summary>Technical details</summary>
+                <p className="muted">
+                  Re-run the AI if it failed or the models were updated.
+                </p>
+                <button
+                  className="secondary compact"
+                  onClick={analyze}
+                  disabled={analyzing || ai.loading}
+                >
+                  {analyzing ? "Starting…" : "Re-run AI"}
+                </button>
                 <small>{a?.created_at}</small>
                 {Object.entries(a?.model_versions || {}).map(([k, v]) => (
                   <p className="version" key={k}>
@@ -1252,51 +1343,102 @@ function EventDetail() {
               tabIndex={-1}
             >
               <h2>
-                <CheckCircle2 size={18} /> Analyst decision
+                <CheckCircle2 size={18} /> Your decision
               </h2>
               <p className="muted">
-                Your decision does not overwrite the AI record.
+                Choose the grade and event type you think are right. The AI's
+                suggestion is shown under each field and is kept separately.
               </p>
               {r.analyst_decisions?.map((d) => (
                 <div className="saved-decision" key={d.id}>
-                  <b>
-                    Grade {d.grade} · {d.event_type_code}
-                  </b>
-                  <p>{d.note || "No note supplied"}</p>
-                  <small>{new Date(d.created_at).toLocaleString()}</small>
+                  <b>Grade {gradeText(d.grade)}</b>
+                  <div>Event type: {eventTypeName(d.event_type_code)}</div>
+                  <p>{d.note || "No note"}</p>
+                  <small>Saved {new Date(d.created_at).toLocaleString()}</small>
                 </div>
               ))}
-              <form className="form" onSubmit={feedback} aria-busy={saving}>
+              {nextId !== null && (
+                <div className="notice" role="status">
+                  Decision saved.{" "}
+                  {nextId ? (
+                    <Link to={"/events/" + nextId}>Next report in the queue →</Link>
+                  ) : (
+                    "No more reports waiting for review."
+                  )}
+                </div>
+              )}
+              <form
+                className="form"
+                onSubmit={feedback}
+                aria-busy={saving}
+                key={r.analyst_decisions?.length || 0}
+                ref={decisionForm}
+              >
                 <div className="form-grid">
                   <label>
-                    Confirmed grade
+                    Grade
                     <select name="grade" required defaultValue="">
                       <option value="" disabled>
-                        Select grade
+                        Choose a grade
                       </option>
                       {grades.map((g) => (
-                        <option key={g}>{g}</option>
+                        <option key={g} value={g}>
+                          {gradeText(g)}
+                        </option>
                       ))}
                     </select>
+                    {a?.severity && (
+                      <small className="muted">
+                        AI suggested {gradeText(a.severity.grade)}
+                      </small>
+                    )}
                   </label>
                   <label>
-                    Confirmed type
+                    Event type
                     <select name="event_type_code" required defaultValue="">
                       <option value="" disabled>
-                        Select event type
+                        Choose an event type
                       </option>
-                      {codes.map((c) => (
-                        <option key={c}>{c}</option>
+                      {EVENT_TYPES.map(([c, name]) => (
+                        <option key={c} value={c}>
+                          {name}
+                        </option>
                       ))}
                     </select>
+                    {a?.event_type && (
+                      <small className="muted">
+                        AI suggested {a.event_type.event_type_label}
+                      </small>
+                    )}
                   </label>
                 </div>
+                {a?.severity && (
+                  <button
+                    type="button"
+                    className="secondary compact"
+                    onClick={() => {
+                      const form = decisionForm.current;
+                      if (!form) return;
+                      const grade = form.elements.namedItem("grade") as HTMLSelectElement;
+                      const type = form.elements.namedItem(
+                        "event_type_code",
+                      ) as HTMLSelectElement;
+                      grade.value = a.severity!.grade;
+                      const code = EVENT_TYPES.find(
+                        ([, name]) => name === a.event_type?.event_type_label,
+                      )?.[0];
+                      if (code) type.value = code;
+                    }}
+                  >
+                    Use the AI's suggestion
+                  </button>
+                )}
                 <label>
-                  Analyst note
+                  Note (optional)
                   <textarea name="note" maxLength={2000} />
                 </label>
                 <button disabled={saving}>
-                  {saving ? "Saving decision…" : "Record analyst decision"}
+                  {saving ? "Saving…" : "Save decision"}
                 </button>
               </form>
             </section>
@@ -1306,33 +1448,58 @@ function EventDetail() {
     </>
   );
 }
+// order: "grade" keeps A..I order; otherwise largest first. limit hides the tail.
 function Distribution({
   title,
   values,
+  order = "size",
+  limit = 0,
+  name = (k: string) => k,
+  percent = false,
 }: {
   title: string;
   values: Record<string, number>;
+  order?: "grade" | "size";
+  limit?: number;
+  name?: (key: string) => string;
+  percent?: boolean;
 }) {
+  let entries = Object.entries(values).filter(([k]) => k !== "unavailable");
+  entries =
+    order === "grade"
+      ? entries.sort(([a], [b]) => grades.indexOf(a) - grades.indexOf(b))
+      : entries.sort(([, a], [, b]) => b - a);
+  const rest = limit && entries.length > limit ? entries.slice(limit) : [];
+  if (rest.length) entries = entries.slice(0, limit);
+  const max = Math.max(...entries.map(([, v]) => v), 0.001);
   return (
     <div className="distribution">
       <h3>{title}</h3>
-      {Object.entries(values).map(([label, value]) => (
+      {entries.map(([label, value]) => (
         <div key={label}>
-          <span>{label}</span>
+          <span>{name(label)}</span>
           <div className="track">
-            <i
-              style={{
-                width: `${(value / Math.max(...Object.values(values), 0.001)) * 100}%`,
-              }}
-            />
+            <i style={{ width: `${(value / max) * 100}%` }} />
           </div>
-          <b>{Number.isInteger(value) ? value : value.toFixed(2)}</b>
+          <b>
+            {percent
+              ? `${Math.round(value * 100)}%`
+              : Number.isInteger(value)
+                ? value
+                : value.toFixed(2)}
+          </b>
         </div>
       ))}
+      {!!rest.length && (
+        <p className="muted">
+          and {rest.length} more ({rest.reduce((n, [, v]) => n + v, 0)} reports)
+        </p>
+      )}
     </div>
   );
 }
 function Trends() {
+  const [showAllCards, setShowAllCards] = useState(false);
   const [tick, setTick] = useState(0),
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
@@ -1346,7 +1513,7 @@ function Trends() {
     setNotice("");
     try {
       await api("/patterns/rebuild", {});
-      setNotice("Rebuild queued. Refresh to check completed patterns.");
+      setNotice("Updating themes. This takes about a minute; then press Refresh.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1356,9 +1523,9 @@ function Trends() {
   return (
     <>
       <Heading
-        eyebrow="PATTERN DISCOVERY"
-        title="Patterns & trends"
-        description="Multi-label semantic themes with explainable, weekly trend comparisons."
+        eyebrow="THEMES"
+        title="Themes & trends"
+        description="Reports that describe similar events are grouped into themes. See how often each theme comes up, and which ones are rising."
         action={
           <div className="row">
             <button
@@ -1377,7 +1544,12 @@ function Trends() {
       />
       <ErrorNote text={error || patterns.error || health.error} />
       {health.data && health.data.rebuild.status !== "idle" && (
-        <p className="muted">Pattern rebuild: {health.data.rebuild.status}</p>
+        <p className="muted">
+          Theme update:{" "}
+          {{ queued: "waiting to start", running: "in progress", complete: "done", failed: "failed" }[
+            health.data.rebuild.status
+          ] || health.data.rebuild.status}
+        </p>
       )}
       <ErrorNote text={health.data?.rebuild.error || ""} />
       {notice && (
@@ -1386,23 +1558,45 @@ function Trends() {
         </div>
       )}
       <ThemeTrendsPanel />
-      {patterns.loading && <Loading text="Loading patterns…" />}
+      {patterns.loading && <Loading text="Loading themes…" />}
+      {patterns.data && !!patterns.data.length && (
+        <div className="section-title">
+          <h2>
+            {showAllCards ? "All themes" : "Rising themes and the largest steady ones"}
+          </h2>
+          <span className="muted">{patterns.data.length} themes in total</span>
+        </div>
+      )}
       <div className="pattern-grid">
         {patterns.data
           ?.slice()
           .sort(patternOrder)
+          .filter(
+            (p, i) =>
+              showAllCards || i < 6 || (p.trend && p.trend.status !== "stable"),
+          )
           .map((p) => (
             <PatternCard key={p.theme_id} pattern={p} />
           ))}
       </div>
+      {patterns.data && patterns.data.length > 6 && (
+        <button
+          className="secondary"
+          onClick={() => setShowAllCards(!showAllCards)}
+        >
+          {showAllCards
+            ? "Show fewer themes"
+            : `Show all ${patterns.data.length} themes`}
+        </button>
+      )}
       {patterns.data?.length === 0 && (
-        <Empty text="No recurring patterns. Add and analyze reports, then rebuild." />
+        <Empty text="No themes yet. Upload reports, then choose Update themes below." />
       )}
       <details className="panel maintenance">
-        <summary>Pattern maintenance</summary>
+        <summary>Update themes after uploading reports</summary>
         <p>
-          Rebuild after adding reports to discover new themes. Existing theme
-          membership and theme links may change.
+          Regroups all reports into themes so new uploads are included. Theme
+          names you chose are kept; some themes may merge or split.
         </p>
         <button
           className="secondary"
@@ -1414,19 +1608,34 @@ function Trends() {
           onClick={rebuild}
         >
           <Layers3 size={16} />
-          {busy ? "Queuing rebuild…" : "Rebuild patterns"}
+          {busy ? "Starting…" : "Update themes"}
         </button>
       </details>
       <div className="footnote">
-        Counts compare the last complete week with prior weeks, including
-        zero-count weeks. Trends indicate changes in reporting, not causality.
+        "Rising" compares the last full week with the 8 weeks before it. A rise
+        in reports can mean more events or more reporting.
       </div>
     </>
   );
 }
 function TrendDetail() {
   const { id } = useParams();
-  const pattern = useLoad<Pattern>("/patterns/" + id),
+  const [tick, setTick] = useState(0),
+    [renaming, setRenaming] = useState(false),
+    [renameError, setRenameError] = useState("");
+  async function rename(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const name = String(new FormData(e.currentTarget).get("name") || "").trim();
+    setRenameError("");
+    try {
+      await api(`/patterns/${encodeURIComponent(id || "")}/name`, { name });
+      setRenaming(false);
+      setTick((t) => t + 1);
+    } catch (err) {
+      setRenameError((err as Error).message);
+    }
+  }
+  const pattern = useLoad<Pattern>("/patterns/" + id, tick, true),
     events = useLoad<{ items: Event[]; total: number }>(
       "/patterns/" + id + "/events",
     );
@@ -1434,15 +1643,15 @@ function TrendDetail() {
   return (
     <>
       <Link className="back" to="/trends">
-        ← All patterns
+        ← All themes
       </Link>
       <Heading
-        eyebrow="RECURRING THEME"
+        eyebrow="THEME"
         title={
           p?.name ||
           (pattern.error ? "Pattern unavailable" : "Loading pattern…")
         }
-        description="Explore the reports behind the signal. Membership can overlap other themes."
+        description="Reports that describe similar events. A report can belong to more than one theme."
       />
       <ErrorNote text={pattern.error || events.error} />
       {pattern.loading && <Loading text="Loading pattern…" />}
@@ -1451,69 +1660,122 @@ function TrendDetail() {
           <div className="detail-grid">
             <section className={"panel " + (p.trend?.status || "")}>
               <div className="section-title">
-                <h2>Weekly report timeline</h2>
-                <Tag kind={p.trend?.status}>{p.trend?.status}</Tag>
+                <h2>Last 9 weeks</h2>
+                {p.trend && (
+                  <Tag kind={p.trend.status}>{TREND_WORDS[p.trend.status]}</Tag>
+                )}
               </div>
               {p.trend && (
                 <>
                   <Spark trend={p.trend} large />
                   <p>
-                    {p.trend.current_count} events in {p.trend.period_start}–
-                    {p.trend.period_end} · baseline{" "}
-                    {p.trend.baseline_count.toFixed(1)} per week ·{" "}
+                    {p.trend.current_count} reports in the week{" "}
+                    {p.trend.period_start} to {p.trend.period_end}, usually
+                    about {p.trend.baseline_count.toFixed(1)} a week ·{" "}
                     {change(p.trend)}
                   </p>
                 </>
               )}
+              <h3>Words common in this theme</h3>
               <div className="row">
                 {p.keywords.map((k) => (
                   <Tag key={k}>{k}</Tag>
                 ))}
               </div>
+              {renaming ? (
+                <form className="row rename-form" onSubmit={rename}>
+                  <label className="inline">
+                    New name
+                    <input
+                      name="name"
+                      defaultValue={p.name}
+                      minLength={2}
+                      maxLength={80}
+                      required
+                      autoFocus
+                    />
+                  </label>
+                  <button className="compact">Save name</button>
+                  <button
+                    type="button"
+                    className="secondary compact"
+                    onClick={() => setRenaming(false)}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              ) : (
+                <button
+                  className="secondary compact"
+                  onClick={() => setRenaming(true)}
+                >
+                  Rename this theme
+                </button>
+              )}
+              <ErrorNote text={renameError} />
+              <p className="muted">
+                {p.renamed
+                  ? "Named by an analyst. The name is kept when themes are updated."
+                  : "Named automatically from its common words. Give it a clearer name if you can."}
+              </p>
             </section>
             <section className="panel">
-              <h2>Theme overview</h2>
+              <h2>About this theme</h2>
               <dl>
-                <dt>Associated reports</dt>
+                <dt>Reports</dt>
                 <dd>{p.event_count}</dd>
                 <dt>First seen</dt>
                 <dd>{p.first_seen}</dd>
                 <dt>Last seen</dt>
                 <dd>{p.last_seen}</dd>
               </dl>
-              <h3>Representative cases</h3>
-              {p.representative_event_ids.map((key, i) => (
-                <Link className="theme-row" key={key} to={"/events/" + key}>
-                  Representative report {i + 1}
-                  <ArrowUpRight size={16} />
-                </Link>
-              ))}
+              <h3>Typical reports in this theme</h3>
+              {p.representative_event_ids.map((key, i) => {
+                const ev = events.data?.items.find((e) => e.id === key);
+                return (
+                  <Link className="theme-row" key={key} to={"/events/" + key}>
+                    {ev ? ev.event_id : `Example ${i + 1}`}
+                    {ev && (
+                      <span className="muted truncate">{ev.event_comments}</span>
+                    )}
+                    <ArrowUpRight size={16} />
+                  </Link>
+                );
+              })}
             </section>
           </div>
           <ThemeTrendsPanel themeId={id} />
           <div className="three-grid">
             <section className="panel">
               <Distribution
-                title="AI event types"
+                title="Suggested event types"
                 values={p.event_type_distribution}
+                name={eventTypeName}
+                limit={5}
               />
             </section>
             <section className="panel">
               <Distribution
-                title="AI severity grades"
+                title="Suggested grades"
                 values={p.severity_distribution}
+                order="grade"
               />
             </section>
             <section className="panel">
               <Distribution
                 title="Locations"
                 values={p.location_distribution}
+                limit={5}
               />
             </section>
           </div>
           <div className="section-title">
-            <h2>Associated cases</h2>
-            <span>{events.data?.total || 0} total · first 100 shown</span>
+            <h2>Reports in this theme</h2>
+            <span>
+              {(events.data?.total || 0) > (events.data?.items.length || 0)
+                ? `Showing ${events.data?.items.length} of ${events.data?.total}`
+                : `${events.data?.total || 0} reports`}
+            </span>
           </div>
           <EventTable
             events={events.data?.items || []}
@@ -1712,10 +1974,10 @@ export function App() {
         <nav aria-label="Main navigation">
           {[
             [LayoutDashboard, "Overview", "/dashboard"],
-            [ClipboardList, "Event worklist", "/worklist"],
-            [BarChart3, "Patterns & trends", "/trends"],
+            [ClipboardList, "Review queue", "/worklist"],
+            [BarChart3, "Themes & trends", "/trends"],
             [Pill, "Medications", "/medications"],
-            [Search, "Similar-case search", "/search"],
+            [Search, "Search reports", "/search"],
           ].map(([Icon, label, to]) => {
             const I = Icon as typeof Search;
             return (
@@ -1750,15 +2012,6 @@ export function App() {
         </div>
       </aside>
       <div className="main">
-        <header>
-          <span>
-            Hospital safety <ChevronRight size={14} /> Analyst workspace
-          </span>
-          <span>
-            <LockKeyhole size={14} /> Local only{" "}
-            <span className="avatar">SA</span>
-          </span>
-        </header>
         <div
           className={
             "mode-banner " +
@@ -1775,10 +2028,10 @@ export function App() {
             : health.loading
               ? "Checking local model status…"
               : health.data?.fixture_mode
-                ? "DEVELOPMENT FIXTURES · Severity and event type are synthetic examples, not medical predictions."
+                ? "Sample mode: grades and event types are made-up examples, not AI predictions."
                 : Object.keys(health.data?.errors || {}).length
                   ? "Some local models are unavailable. Reports can still be saved and reviewed."
-                  : "Local model mode · AI suggestions require analyst review."}
+                  : "AI suggestions are a starting point. You make the final call. Reports stay on this computer."}
           <button
             className="icon-button"
             onClick={() => setTick(tick + 1)}
@@ -1789,7 +2042,7 @@ export function App() {
         </div>
         {health.data?.models.pattern.startsWith("LEXICAL") && (
           <div className="mode-banner">
-            Lexical fallback active · Not MiniLM semantic embeddings
+            Text-matching model not installed: similar reports use simple word matching.
           </div>
         )}
         <main id="main-content" tabIndex={-1}>

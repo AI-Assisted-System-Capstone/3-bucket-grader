@@ -91,6 +91,7 @@ export type Trend = {
 };
 export type AI = {
   event_id: string;
+  safety_flags?: string[];
   severity: Severity | null;
   event_type: EventType | null;
   themes: Membership[];
@@ -147,8 +148,10 @@ export type Batch = {
   new_count: number;
   counts: Partial<Record<BatchTier, number>>;
   fixture_mode: boolean;
+  analyzed_count?: number | null;
 };
 export type Pattern = {
+  renamed?: boolean;
   trend_stale?: boolean;
   theme_id: string;
   name: string;
@@ -180,6 +183,8 @@ export type DashboardData = {
   analysis_issue_count: number;
   pending_analysis_count: number;
   emerging_pattern_count: number;
+  novel_count?: number;
+  safety_flag_count?: number;
   review_queue: DashboardReport[];
   recent_events: DashboardReport[];
   patterns: Pattern[];
@@ -189,8 +194,10 @@ export type DashboardReport = Pick<
   Event,
   "id" | "event_id" | "event_date" | "location_name" | "review_status"
 > & {
+  batch_tier?: string | null;
   ai?: {
     status: string;
-    severity?: Pick<Severity, "priority_flag" | "fixture"> | null;
+    severity?: (Pick<Severity, "priority_flag" | "fixture"> & { grade?: string }) | null;
+    safety_flags?: string[];
   } | null;
 };
