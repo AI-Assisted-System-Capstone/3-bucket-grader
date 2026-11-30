@@ -1,5 +1,6 @@
 import os
 import re
+from collections import Counter
 import sqlite3
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,6 +18,7 @@ from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_
 from .config import Settings
 from .explain import KEYWORD_BOOST, contributing_factors, enrich_matches, key_terms, medications, searchable
 from .insights import medication_table, theme_trends
+from .patterns import theme_signature
 from .contracts import (
     AIResult,
     BatchSummary,
@@ -30,6 +32,7 @@ from .contracts import (
     FilterOptions,
     SearchRequest,
     SimilarResult,
+    ThemeRename,
     ThemeResult,
     TrendResult,
 )
@@ -318,11 +321,18 @@ def create_app(settings=None, encoder=None):
         event(key)
         return app.state.db.feedback(key, data)
 
+    def live_counts():
+        # Analysis after a rebuild can add or drop memberships; count them now so
+        # the theme card and the theme's report list always agree.
+        return Counter(m["theme_id"] for m in app.state.db.all("event_themes"))
+
     @app.get("/api/patterns", response_model=List[ThemeResult])
     def patterns():
+        counts = live_counts()
         return [
             dict(
-                **theme(t["theme_id"]),
+                theme(t["theme_id"]),
+                event_count=counts[t["theme_id"]],
                 trend=app.state.db.get("trend_results", t["theme_id"]),
             )
             for t in app.state.db.all("themes")
@@ -339,6 +349,24 @@ def create_app(settings=None, encoder=None):
 
     @app.get("/api/patterns/{key}", response_model=ThemeResult)
     def get_pattern(key: str):
+        return dict(
+            theme(key), event_count=live_counts()[key], trend=app.state.db.get("trend_results", key)
+        )
+
+    @app.post("/api/patterns/{key}/name", response_model=ThemeResult)
+    def rename_pattern(key: str, data: ThemeRename):
+        with app.state.services.lock:
+            stored = app.state.db.get("themes", key)
+            if stored is None:
+                raise HTTPException(404, "Pattern not found")
+            name = " ".join(data.name.split())
+            stored.update(name=name, renamed=True)
+            app.state.db.put("themes", key, stored)
+            # Kept by keywords so the name survives the next rebuild.
+            saved = app.state.db.get("pattern_state", "theme_names") or {"names": {}}
+            saved["names"][theme_signature(stored["keywords"])] = name
+            app.state.db.put("pattern_state", "theme_names", saved)
+            app.state.db.audit("pattern.renamed", key)
         return dict(**theme(key), trend=app.state.db.get("trend_results", key))
 
     @app.get("/api/patterns/{key}/events", response_model=EventList)

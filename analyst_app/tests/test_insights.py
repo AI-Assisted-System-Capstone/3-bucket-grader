@@ -18,7 +18,8 @@ def ai(key, bucket):
 class InsightTests(unittest.TestCase):
     def test_spike_rule(self):
         self.assertEqual(spikes([1, 1, 1, 1, 8], 3, 2), [4])
-        self.assertEqual(spikes([1, 1, 2], 3, 2), [])  # below the minimum count
+        self.assertEqual(spikes([1, 1, 1, 3], 3, 2), [])  # 1 -> 3 is noise, below 5 reports
+        self.assertEqual(spikes([6, 7, 6, 10], 3, 2), [])  # up, but not double the baseline
         self.assertEqual(spikes([9], 3, 2), [])  # no history to compare against
 
     def test_theme_trends_monthly_with_filters(self):

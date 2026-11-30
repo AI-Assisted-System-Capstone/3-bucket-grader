@@ -1695,3 +1695,20 @@ td .tag + .tag {
 .word-list small {
   color: #506074;
 }
+
+.spike-word {
+  outline: 2px solid var(--amber);
+  border-radius: 3px;
+  padding: 0 3px;
+  color: var(--amber);
+}
+.filter-row label.checkbox {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-weight: 500;
+  padding-bottom: 8px;
+}
+.filter-row label.checkbox input {
+  min-width: 0;
+}

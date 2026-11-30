@@ -26,6 +26,7 @@ import {
   Search,
   ShieldCheck,
   LoaderCircle,
+  Pill,
   Upload,
   X,
 } from "lucide-react";
@@ -41,6 +42,7 @@ import type {
   WordEffect,
 } from "./types";
 import { Dashboard } from "./Dashboard";
+import { MedicationsPage, ThemeTrendsPanel } from "./Insights";
 import "./styles.css";
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -1383,6 +1385,7 @@ function Trends() {
           {notice}
         </div>
       )}
+      <ThemeTrendsPanel />
       {patterns.loading && <Loading text="Loading patterns…" />}
       <div className="pattern-grid">
         {patterns.data
@@ -1487,6 +1490,7 @@ function TrendDetail() {
               ))}
             </section>
           </div>
+          <ThemeTrendsPanel themeId={id} />
           <div className="three-grid">
             <section className="panel">
               <Distribution
@@ -1710,6 +1714,7 @@ export function App() {
             [LayoutDashboard, "Overview", "/dashboard"],
             [ClipboardList, "Event worklist", "/worklist"],
             [BarChart3, "Patterns & trends", "/trends"],
+            [Pill, "Medications", "/medications"],
             [Search, "Similar-case search", "/search"],
           ].map(([Icon, label, to]) => {
             const I = Icon as typeof Search;
@@ -1796,6 +1801,7 @@ export function App() {
             <Route path="/trends" element={<Trends />} />
             <Route path="/trends/:id" element={<TrendDetail />} />
             <Route path="/search" element={<SearchPage />} />
+            <Route path="/medications" element={<MedicationsPage />} />
             <Route path="*" element={<Empty text="Page not found" />} />
           </Routes>
         </main>

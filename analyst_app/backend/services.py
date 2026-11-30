@@ -4,6 +4,7 @@ from datetime import date
 from typing import Protocol
 
 from .batches import review_order, review_tier
+from .dashboard import data_as_of
 from .contracts import AIResult, EventInput, now
 from .inference import (
     EventTypeService,
@@ -239,6 +240,7 @@ class Services:
         events = {r["id"]: r for r in self.db.all("events")}
         ai = {r["event_id"]: r for r in self.db.all("ai_results")}
         membership = self.db.all("event_themes")
+        as_of = data_as_of(events.values())
         for theme in self.db.all("themes"):
             members = [
                 events[m["event_id"]] for m in membership if m["theme_id"] == theme["theme_id"]
@@ -273,7 +275,7 @@ class Services:
             self.db.put(
                 "trend_results",
                 theme["theme_id"],
-                weekly_trend(theme["theme_id"], dates, self.settings),
+                weekly_trend(theme["theme_id"], dates, self.settings, as_of),
             )
 
     def result(self, key):
@@ -282,6 +284,10 @@ class Services:
             return AIResult(event_id=key)
         # Memberships are current even if the classifier result predates a rebuild.
         themes = [m for m in self.db.all("event_themes") if m["event_id"] == key]
+        for m in themes:  # show the theme's current name, including analyst renames
+            theme = self.db.get("themes", m["theme_id"])
+            if theme:
+                m["label"] = theme["name"]
         result["themes"] = themes
         result["trend_context"] = [self.db.get("trend_results", m["theme_id"]) for m in themes]
         return AIResult(**result)

@@ -47,21 +47,25 @@ def _periods(first, last, period):
     return out
 
 
+SPIKE_MINIMUM = 5  # fewer reports than this in a period is never called a spike
+
+
 def spikes(counts, minimum, z_threshold, window=4):
     """Indexes of periods well above the few periods before them.
 
-    Same rule as the weekly trend status: at least `minimum` reports and a
-    z-score of at least `z_threshold` against the previous `window` periods,
-    with a Poisson floor so small or flat baselines do not explode.
+    A spike needs at least max(`minimum`, 5) reports, at least double the
+    average of the previous `window` periods, and a z-score of at least
+    `z_threshold` against them (with a Poisson floor so small or flat
+    baselines do not explode). Going from 1 to 3 reports is not a spike.
     """
     found = []
     for i, count in enumerate(counts):
         before = counts[max(0, i - window) : i]
-        if len(before) < 2 or count < minimum:
+        if len(before) < 2 or count < max(minimum, SPIKE_MINIMUM):
             continue
         mean = float(np.mean(before))
         scale = max(float(np.std(before)), float(np.sqrt(mean)), 1.0)
-        if (count - mean) / scale >= z_threshold and count > mean:
+        if count >= 2 * mean and (count - mean) / scale >= z_threshold:
             found.append(i)
     return found
 
@@ -93,7 +97,7 @@ def theme_trends(snapshot, settings, period="week", location="", service="", sev
             continue
         found = spikes(counts, settings.minimum_event_count, settings.z_score_threshold)
         rows.append(dict(theme_id=key, name=theme["name"], counts=counts, total=sum(counts), spikes=found))
-    rows.sort(key=lambda r: (-len(r["spikes"]), -r["total"], r["name"]))
+    rows.sort(key=lambda r: (-r["total"], r["name"]))
     return dict(
         period=period,
         periods=[p.isoformat() for p in periods],

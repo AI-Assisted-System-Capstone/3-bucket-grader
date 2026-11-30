@@ -179,9 +179,14 @@ class TrendResult(BaseModel):
     explanation: str
 
 
+class ThemeRename(BaseModel):
+    name: str = Field(min_length=2, max_length=80)
+
+
 class ThemeResult(BaseModel):
     theme_id: str
     name: str
+    renamed: bool = False
     keywords: List[str]
     event_count: int
     first_seen: Optional[date]

@@ -1,4 +1,5 @@
 import hashlib
+import re
 from collections import Counter
 from datetime import date, timedelta
 from typing import Protocol
@@ -107,24 +108,71 @@ class ThemeNamer(Protocol):
 REPORT_STOP_WORDS = sorted(
     ENGLISH_STOP_WORDS
     | {"patient", "patients", "pt", "pts", "noted", "harm", "occurred", "event", "staff",
-       "room", "unit", "reported", "report", "pm", "am"}
+       "room", "unit", "reported", "report", "pm", "am", "routine", "required", "care",
+       "identified", "observed", "notified", "subsequently", "immediately", "time",
+       "shift", "team", "nurse", "nursing", "rn", "dr", "md", "service", "department",
+       "additional", "following", "prior", "upon", "approximately", "documented",
+       "confirmed", "provided", "remained", "stable", "adverse", "impact", "noted",
+       "effects", "monitoring", "treatment", "clinical", "process", "located", "area"}
 )
+_TOKEN = re.compile(r"[a-z][a-z0-9-]+")
+
+
+def _readable(keywords):
+    """'specimen mislabeled', 'lab' -> 'Specimen mislabeled, lab'."""
+    picked = []
+    for word in keywords:
+        if any(word in other or other in word for other in picked):
+            continue
+        picked.append(word)
+        if len(picked) == 2:
+            break
+    text = ", ".join(picked) or "Recurring reports"
+    return text[:1].upper() + text[1:]
 
 
 class KeywordNamer:
-    def name(self, texts):
-        vectorizer = TfidfVectorizer(
-            stop_words=REPORT_STOP_WORDS, ngram_range=(1, 2), max_features=2000
+    """Names a theme by the words that set its reports apart from all reports.
+
+    fit() sees every report once (and the location/service names to leave out,
+    since "sicu" or "pcu" says where, not what); name() then scores a theme's
+    words by how much more often they appear in it than overall.
+    """
+
+    def __init__(self):
+        self.vectorizer = None
+
+    def fit(self, texts, exclude=()):
+        excluded = set(REPORT_STOP_WORDS)
+        for value in exclude:
+            excluded |= set(_TOKEN.findall(str(value or "").lower()))
+        self.vectorizer = TfidfVectorizer(
+            stop_words=sorted(excluded), ngram_range=(1, 2), max_features=5000, min_df=2,
+            token_pattern=r"(?u)\b[a-zA-Z][a-zA-Z-]+\b",
         )
         try:
-            matrix = vectorizer.fit_transform(texts)
-            scores = np.asarray(matrix.mean(axis=0)).ravel()
-            terms = vectorizer.get_feature_names_out()
-            order = sorted(range(len(scores)), key=lambda i: (-scores[i], terms[i]))
-            keywords = [str(terms[i]) for i in order[:6]]
+            self.background = np.asarray(self.vectorizer.fit_transform(texts).mean(axis=0)).ravel()
+            self.terms = self.vectorizer.get_feature_names_out()
         except ValueError:
+            self.vectorizer = None
+
+    def name(self, texts):
+        if self.vectorizer is None:
+            self.fit(texts)
+        if self.vectorizer is None:
+            return dict(name="Recurring reports", keywords=["Recurring reports"])
+        inside = np.asarray(self.vectorizer.transform(texts).mean(axis=0)).ravel()
+        # Distinctive and frequent: high inside the theme, low everywhere else.
+        scores = inside * np.log1p(inside / (self.background + 1e-4))
+        order = sorted(range(len(scores)), key=lambda i: (-scores[i], self.terms[i]))
+        keywords = [str(self.terms[i]) for i in order[:6] if scores[i] > 0]
+        if not keywords:
             keywords = ["Recurring reports"]
-        return dict(name=" · ".join(keywords[:3]), keywords=keywords)
+        return dict(name=_readable(keywords), keywords=keywords)
+
+
+def theme_signature(keywords):
+    return "|".join(sorted(keywords[:3]))
 
 
 def memberships_for(vector, themes, threshold):
@@ -336,6 +384,12 @@ class PatternService:
             ).fit_predict(vectors)
         elif method != "hdbscan":
             raise ValueError("Unsupported cluster method")
+        if hasattr(self.namer, "fit"):
+            self.namer.fit(
+                [r["event_comments"] for r in records],
+                {r.get(f) for r in records for f in ("location_name", "encounter_service", "facility")},
+            )
+        names = (self.db.get("pattern_state", "theme_names") or {}).get("names", {})
         themes, theme_labels = [], []
         for label in sorted(set(labels) - {-1}):
             indices = np.flatnonzero(labels == label)
@@ -347,10 +401,14 @@ class PatternService:
             # Content-derived identity is deterministic for identical rebuilds.
             identity = "|".join(sorted(r["id"] for r in members))
             theme_id = "theme-" + hashlib.sha256(identity.encode()).hexdigest()[:12]
+            named = self.namer.name([r["event_comments"] for r in members])
+            # A name an analyst chose sticks to the theme with the same top keywords.
+            custom = names.get(theme_signature(named["keywords"]))
             themes.append(
                 dict(
                     theme_id=theme_id,
-                    **self.namer.name([r["event_comments"] for r in members]),
+                    **named,
+                    **({"name": custom, "renamed": True} if custom else {}),
                     centroid=centroid.tolist(),
                     representative_event_ids=[records[i]["id"] for i in representative],
                     cluster_method=method,
@@ -409,4 +467,21 @@ class PatternService:
             )
             trends.append(weekly_trend(theme["theme_id"], dates, self.settings, as_of))
         self.db.replace_patterns(themes, memberships, trends)
+        self.backfill_novelty(records, vectors)
         return themes
+
+    def backfill_novelty(self, records, vectors):
+        """Judge every stored report against the new cut-off.
+
+        Reports analyzed before the first rebuild (or before there was enough
+        history) were stored without a novelty result; without this they would
+        never be flagged even when nothing like them exists.
+        """
+        for record, vector in zip(records, vectors):
+            result = self.db.get("ai_results", record["id"])
+            if result is None:
+                continue
+            novelty = self.novelty(vector, record)
+            if result.get("novelty") != novelty:
+                result["novelty"] = novelty
+                self.db.put("ai_results", record["id"], result)

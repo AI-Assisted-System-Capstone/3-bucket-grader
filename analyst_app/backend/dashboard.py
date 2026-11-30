@@ -38,13 +38,21 @@ def matches_filter(record, selected):
     return True
 
 
+def data_as_of(records):
+    """Newest report date: trends are judged against the data, not today's date,
+    so an imported historical export is not "out of date" by default."""
+    dates = [r["event_date"] for r in records if r.get("event_date")]
+    return date.fromisoformat(max(dates)) if dates else date.today()
+
+
 def overview(snapshot, today=None):
-    today = today or date.today()
+    today = today or data_as_of(snapshot["events"])
     rows = event_rows(snapshot)
     waiting = [r for r in rows if matches_filter(r, "unreviewed")]
     # Stable sort preserves newest-first order within priority and ordinary groups.
     queue = sorted(waiting, key=lambda r: not is_priority(r))[:6]
     trends = {r["theme_id"]: r for r in snapshot["trend_results"]}
+    # Same "last complete week" weekly_trend reports for this as-of date.
     last_complete_end = today - timedelta(days=today.weekday() + 1)
     patterns = []
     for theme in snapshot["themes"]:
