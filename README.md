@@ -17,7 +17,10 @@ classification itself lives in the separate `11-buckets` repo.
 
 New to the project? Start with [PROJECT_GUIDE.md](PROJECT_GUIDE.md): goal,
 status, layout, rules and who owns what. See [PIPELINE.md](PIPELINE.md) for
-diagrams and full per-experiment detail.
+diagrams and full per-experiment detail. Running on the sponsor's real data:
+[SPONSOR_CONTAINER.md](SPONSOR_CONTAINER.md). Hosting and HIPAA:
+[DEPLOYMENT.md](DEPLOYMENT.md). Stretch goal (unreported events in clinical
+notes): [STRETCH_FEASIBILITY.md](STRETCH_FEASIBILITY.md).
 
 ## Open the app
 
@@ -454,8 +457,10 @@ sponsor's code itself isn't in the repo.
 - [x] **Archetype IDs:** not available. We can't check whether the same
       report templates appear in both training and test months, so test
       results may be somewhat optimistic. This stays a stated limitation.
-- [ ] **Where to host the test version:** the sponsor doesn't know yet. We
-      propose a host (see the deployment write-up).
+- [ ] **Where to host the test version:** the sponsor doesn't know yet. Our
+      proposal is in [DEPLOYMENT.md](DEPLOYMENT.md): inside the hospital (or the
+      hospital's own BAA-covered cloud account), never a student-owned host;
+      until then, the sponsor container returns aggregate results only.
 - [ ] **Are the missed serious cases real or label noise?** Raise this at the
       Safety Officer shadowing session.
 
@@ -502,10 +507,16 @@ something from someone else, it says so.
 
 ### Alana (rolling evaluation)
 
-- [ ] **Run the rolling evaluation on the improved word-counting settings**
-      (letter chunks, C=4, from `experiments/improve_sensitivity.py`) and
-      compare it with the current model using `compare()`. This tells us if
-      the improvement holds across all months, not just October.
+- [x] **Run the rolling evaluation on the improved word-counting settings**
+      (`python3 -m experiments.rolling_improved`, results in
+      `experiments/rolling_improved_results.json`). Mar–Oct, same 303 serious
+      cases: unharmed reports flagged 11.4% vs 14.2% (about a fifth fewer false
+      alarms) at the same harm recall (94.9% vs 94.8%); serious cases labelled
+      `serious` 183 vs 157 (McNemar p < 0.001); non-serious labelled serious 14
+      vs 22. Serious cases flagged for review 294 vs 297 (3 fewer, p = 0.25, not
+      significant, but it is the safety-critical number). Worth adopting only
+      if the team accepts that trade; October stays untouched for the final
+      check.
 - [ ] **Look into grade G (permanent harm).** About 4 out of 5 grade G reports
       get flagged for review but aren't labelled `serious`. Make
       `rolling_evaluation.py` also save those reports to a CSV (gitignored,
@@ -537,10 +548,16 @@ something from someone else, it says so.
 - [x] **Show why a report was flagged.** The report page has a "Why this
       score" box: the words in that report that raised (and lowered) its harm
       score most, the strongest in bold (hover for points).
-- [ ] **Make a short demo walkthrough for the sponsor**: 5–6 screenshots of
-      the main pages with one line each on what a reviewer would do there.
+- [x] **Make a short demo walkthrough for the sponsor**: 9 screenshots with
+      one line each, in `LOCAL_ONLY_demo_walkthrough/` (gitignored because the
+      screenshots show synthetic report text; regenerate with
+      `./start_app.sh --demo`). Share it directly, not through this public
+      repo.
 - [ ] **Have someone outside the team try the app** for 10 minutes and write
-      down where they got confused.
+      down where they got confused. Two rounds of structured walkthroughs (a
+      first-time analyst, a safety manager, a usability heuristic check) were
+      done and fixed on Nov 30; the first-time analyst tasks went from 3/5 to
+      5/5 done unaided. A real outside person is still needed.
 
 ### Done for the whole app (Nov 30)
 
