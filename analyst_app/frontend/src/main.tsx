@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   Link,
   NavLink,
@@ -65,7 +65,9 @@ async function api<T>(path: string, body?: unknown): Promise<T> {
         ? "That source event ID already exists. Use a unique ID or open the existing report."
         : path.includes("/similar")
           ? "This report's embedding is not ready. Queue analysis, then refresh."
-          : "This operation is already queued. Refresh to check its progress.";
+          : path.endsWith("/retry")
+            ? "This batch is already running or complete. Refresh to check its progress."
+            : "This operation is already queued. Refresh to check its progress.";
     throw new Error(
       response.status === 409
         ? conflict
@@ -82,16 +84,24 @@ const BUCKET_NAMES: Record<string, string> = {
   serious: "serious harm (G–I)",
 };
 
-function useLoad<T>(path: string, tick = 0) {
+// keep: a reload of the same path (a poll or refresh) leaves the current data
+// and error on screen until the new response arrives, instead of flashing a loader.
+function useLoad<T>(path: string, tick = 0, keep = false) {
   const [data, setData] = useState<T | null>(null),
     [error, setError] = useState("");
+  const loaded = useRef("");
   useEffect(() => {
     let live = true;
-    setData(null);
-    setError("");
+    if (!keep || loaded.current !== path) {
+      setData(null);
+      setError("");
+    }
+    loaded.current = path;
     api<T>(path)
       .then((v) => {
-        if (live) setData(v);
+        if (!live) return;
+        setData(v);
+        setError("");
       })
       .catch((e) => {
         if (live) setError(e.message);
@@ -292,14 +302,16 @@ function EventTable({
   loading = false,
   error = "",
   batchId = "",
+  batchProcessing = false,
 }: {
   events: Event[];
   loading?: boolean;
   error?: string;
   batchId?: string;
+  batchProcessing?: boolean;
 }) {
   if (loading) return <Loading text="Loading reports…" />;
-  if (error) return null;
+  if (error && !events.length) return null;
   return (
     <div
       className="table-wrap"
@@ -364,7 +376,11 @@ function EventTable({
                   <Tag
                     kind={e.batch_tier === "immediate" ? "watch" : undefined}
                   >
-                    {e.batch_tier ? batchTiers[e.batch_tier] : "Pending"}
+                    {e.batch_tier
+                      ? batchTiers[e.batch_tier]
+                      : batchProcessing
+                        ? "Pending"
+                        : "Not analyzed"}
                     {e.ai?.severity?.fixture ? " · Fixture" : ""}
                   </Tag>
                 ) : e.ai?.severity?.priority_flag ? (
@@ -437,19 +453,22 @@ function Worklist() {
   const [showUpload, setShowUpload] = useState(false),
     [uploading, setUploading] = useState(false),
     [retrying, setRetrying] = useState(false);
-  const history = useLoad<Batch[]>("/batches", tick);
+  const history = useLoad<Batch[]>("/batches", tick, true);
   const events = useLoad<{ items: Event[]; total: number; batch?: Batch }>(
     batchId
       ? `/batches/${encodeURIComponent(batchId)}?offset=${offset}&limit=50`
       : `/events?offset=${offset}&limit=50&filter=${filter}`,
     tick,
+    true,
   );
   const batch = events.data?.batch;
+  const processing = batch?.status === "processing";
+  // Depends on tick, not on the response, so one failed poll does not stop polling.
   useEffect(() => {
-    if (batch?.status !== "processing") return;
+    if (!processing) return;
     const timer = window.setTimeout(() => setTick((value) => value + 1), 1600);
     return () => window.clearTimeout(timer);
-  }, [batch]);
+  }, [processing, tick]);
 
   async function upload(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -760,6 +779,7 @@ function Worklist() {
           loading={events.loading}
           error={events.error}
           batchId={batchId}
+          batchProcessing={processing}
         />
       )}
       <div className="pagination">

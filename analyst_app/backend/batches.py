@@ -1,6 +1,6 @@
 """Local Excel intake and worklist ranking for MIDAS exports."""
 
-from datetime import date, datetime, time
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 import re
 from zipfile import ZipFile
@@ -54,6 +54,34 @@ def parse_date(value):
             except ValueError:
                 continue
     raise ValueError("Invalid event date")
+
+
+def parse_time(value):
+    """Accept the time forms Excel exports produce: cells, day fractions and text."""
+    if isinstance(value, datetime):
+        return value.time()
+    if isinstance(value, time):
+        return value
+    if isinstance(value, timedelta):  # duration-formatted cell
+        if timedelta(0) <= value < timedelta(days=1):
+            return (datetime.min + value).time()
+        raise ValueError("Invalid event time")
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if 0 <= value < 1:  # unformatted Excel time: fraction of a day
+            seconds = min(round(value * 86400), 86399)
+            return (datetime.min + timedelta(seconds=seconds)).time()
+        if float(value).is_integer():
+            value = int(value)  # military time stored as a number, e.g. 805
+    text = re.sub(r"\s*([AP])\.?M\.?$", r" \1M", str(value).strip().upper())
+    if text.isdigit() and len(text) in (3, 4):
+        text = text.zfill(4)
+        text = text[:2] + ":" + text[2:]
+    for fmt in ("%H:%M", "%H:%M:%S", "%H:%M:%S.%f", "%I:%M %p", "%I:%M:%S %p"):
+        try:
+            return datetime.strptime(text, fmt).time()
+        except ValueError:
+            continue
+    raise ValueError("Invalid event time")
 
 
 def read_workbook(content):
@@ -122,15 +150,10 @@ def read_sheet(sheet):
                         f"Row {number}: invalid {field.replace('_', ' ')}."
                     ) from None
             elif field == "event_time":
-                if isinstance(value, datetime):
-                    value = value.time()
-                if not isinstance(value, time):
-                    text = str(value).strip()
-                    try:
-                        value = time.fromisoformat(text.zfill(5) if len(text) == 4 else text)
-                    except ValueError:
-                        raise ImportErrorDetail(f"Row {number}: invalid event time.") from None
-                fields[field] = value
+                try:
+                    fields[field] = parse_time(value)
+                except ValueError:
+                    raise ImportErrorDetail(f"Row {number}: invalid event time.") from None
             elif field == "age_at_encounter":
                 fields[field] = value if str(value).strip() else None
             else:

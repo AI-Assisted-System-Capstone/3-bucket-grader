@@ -1,5 +1,6 @@
 import threading
 from collections import Counter
+from datetime import date
 from typing import Protocol
 
 from .batches import review_order, review_tier
@@ -12,6 +13,14 @@ from .inference import (
     UnavailableModel,
 )
 from .patterns import PatternService, weekly_trend
+
+
+# Authored text only; never stored. Used to prove a loaded model can predict.
+SELF_CHECK_EVENT = EventInput(
+    event_id="startup-self-check",
+    event_comments="Synthetic startup self-check narrative, not a real report.",
+    event_date=date(2000, 1, 1),
+)
 
 
 class JobQueue(Protocol):
@@ -67,19 +76,26 @@ class Services:
                 lambda: SeverityService.load_model(
                     settings.severity_repo, settings.severity_artifacts
                 ),
+                self_check=True,
             )
             self.event_type = self._load(
                 "event_type",
                 lambda: EventTypeService.load_model(
                     settings.event_type_repo, settings.event_type_artifacts
                 ),
+                self_check=True,
             )
         self.pattern = self._load("pattern", lambda: PatternService(settings, db, encoder))
         self.rebuild_status = {"status": "idle"}
 
-    def _load(self, name, function):
+    def _load(self, name, function, self_check=False):
         try:
-            return function()
+            model = function()
+            if self_check:
+                # Artifacts can unpickle under an incompatible library version and
+                # only fail at prediction time; surface that in startup status.
+                model.predict_event(SELF_CHECK_EVENT)
+            return model
         except Exception as exc:
             # No exception messages/stack traces: third-party errors can echo input.
             self.startup_errors[name] = (
@@ -144,9 +160,9 @@ class Services:
         return dict(batch, status="processing" if batch["status"] == "pending" else batch["status"])
 
     def analyze_batch(self, key):
+        results = {}
         try:
             batch = self.db.get("import_batches", key)
-            results = {}
             events = [self.db.get("events", event_id) for event_id in batch["event_ids"]]
             for event in sorted(events, key=lambda record: record["event_date"]):
                 result = self.analyze(event["id"], refresh_summaries=False)
@@ -177,11 +193,41 @@ class Services:
             )
             self.db.put("import_batches", key, batch)
         except Exception:
-            batch = self.db.get("import_batches", key)
-            if batch:
-                self.db.put(
-                    "import_batches", key, dict(batch, status="failed", results={}, counts={})
-                )
+            # Keep what finished so analysts still see it, and give the rest a
+            # visible failed result instead of leaving them pending forever.
+            try:
+                batch = self.db.get("import_batches", key)
+                if batch:
+                    for event_id in batch["event_ids"]:
+                        stored = self.db.get("ai_results", event_id)
+                        if event_id in results or (stored and stored["status"] != "pending"):
+                            continue
+                        self.db.put(
+                            "ai_results",
+                            event_id,
+                            AIResult(
+                                event_id=event_id,
+                                status="failed",
+                                errors={
+                                    "worker": "Batch processing failed; retry the batch"
+                                },
+                            ).model_dump(mode="json"),
+                        )
+                        self.db.audit("ai.worker_failed", event_id)
+                    self.db.put(
+                        "import_batches",
+                        key,
+                        dict(
+                            batch,
+                            status="failed",
+                            results=results,
+                            counts=dict(
+                                Counter(result["batch_tier"] for result in results.values())
+                            ),
+                        ),
+                    )
+            except Exception:
+                pass  # storage failure cannot be recovered in an in-process queue
         finally:
             with self.batch_lock:
                 self.active_batches.discard(key)

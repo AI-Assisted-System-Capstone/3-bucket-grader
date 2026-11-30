@@ -398,6 +398,139 @@ describe("analyst UX regression checks", () => {
     await screen.findByText("Immediate 1");
   });
 
+  it("keeps the batch on screen while polling and survives a failed poll", async () => {
+    const summary = {
+      id: "poll-batch",
+      uploaded_at: "2026-11-09T14:00:00Z",
+      report_count: 1,
+      new_count: 1,
+      fixture_mode: true,
+    };
+    let polls = 0;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/batches") return response([]);
+      if (path.startsWith("/api/batches/poll-batch?")) {
+        polls += 1;
+        if (polls === 2) return response({ detail: "busy" }, 500);
+        const done = polls > 2;
+        return response({
+          batch: {
+            ...summary,
+            status: done ? "complete" : "processing",
+            counts: done ? { immediate: 1 } : {},
+          },
+          total: 1,
+          items: [
+            {
+              ...record,
+              ai: done ? ai : null,
+              batch_tier: done ? "immediate" : null,
+            },
+          ],
+        });
+      }
+      return response(resolve(path, init));
+    });
+    open("/worklist?batch=poll-batch");
+    await screen.findByText("Analyzing this batch…");
+    expect(screen.getByText("Pending")).toBeTruthy();
+    // From here on the table must never fall back to the loading placeholder.
+    let flashed = false;
+    const observer = new MutationObserver(() => {
+      if (screen.queryByText("Loading reports…")) flashed = true;
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    await screen.findByText("Immediate 1", undefined, { timeout: 6000 });
+    observer.disconnect();
+    expect(polls).toBe(3);
+    expect(flashed).toBe(false);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Pending")).toBeNull();
+  }, 10000);
+
+  it("shows a failed batch as not analyzed and explains a refused retry", async () => {
+    const batch = {
+      id: "failed-batch",
+      uploaded_at: "2026-11-09T14:00:00Z",
+      status: "failed",
+      report_count: 2,
+      new_count: 2,
+      counts: { immediate: 1 },
+      fixture_mode: true,
+    };
+    let retries = 0;
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/batches") return response([batch]);
+      if (path === "/api/batches/failed-batch/retry") {
+        retries += 1;
+        return response({ detail: "running or complete" }, 409);
+      }
+      if (path.startsWith("/api/batches/failed-batch?"))
+        return response({
+          batch,
+          total: 2,
+          items: [
+            { ...record, ai, batch_tier: "immediate" },
+            {
+              ...record,
+              id: "second-event",
+              event_id: "SYNTHETIC-UX-02",
+              ai: null,
+              batch_tier: null,
+            },
+          ],
+        });
+      return response(resolve(path, init));
+    });
+    open("/worklist?batch=failed-batch");
+    await screen.findByText(/Batch analysis failed/);
+    expect(screen.getByText("Not analyzed")).toBeTruthy();
+    expect(screen.queryByText("Pending")).toBeNull();
+    expect(screen.getByText(/Immediate/, { selector: "td *" })).toBeTruthy();
+    await userEvent.click(
+      screen.getByRole("button", { name: "Retry batch analysis" }),
+    );
+    expect((await screen.findByRole("alert")).textContent).toMatch(
+      /already running or complete/,
+    );
+    expect(retries).toBe(1);
+  });
+
+  it("rejects unusable files before upload and shows the server's row message", async () => {
+    const posts: RequestInit[] = [];
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path === "/api/batches" && init?.method === "POST") {
+        posts.push(init);
+        return response({ detail: "Row 2: invalid event time." }, 422);
+      }
+      return response(resolve(path, init));
+    });
+    open("/worklist");
+    const user = userEvent.setup({ applyAccept: false });
+    await user.click(
+      screen.getByRole("button", { name: "Upload MIDAS export" }),
+    );
+    const input = screen.getByLabelText("Excel export") as HTMLInputElement;
+    for (const bad of [
+      new File(["authored bytes"], "synthetic.csv"),
+      new File([], "empty.xlsx"),
+    ]) {
+      await user.upload(input, bad);
+      fireEvent.submit(input.form!);
+      expect((await screen.findByRole("alert")).textContent).toMatch(
+        /non-empty Excel \.xlsx export/,
+      );
+    }
+    expect(posts).toHaveLength(0);
+    await user.upload(input, new File(["authored bytes"], "synthetic.xlsx"));
+    fireEvent.submit(input.form!);
+    await screen.findByText("Row 2: invalid event time.");
+    expect(posts).toHaveLength(1);
+    expect((posts[0].headers as Record<string, string>)["Content-Type"]).toBe(
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+  });
+
   it("uses a POST body with configurable top N and clears stale search results", async () => {
     open("/search");
     const user = userEvent.setup();

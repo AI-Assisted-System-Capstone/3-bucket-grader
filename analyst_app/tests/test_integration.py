@@ -2,7 +2,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, time, timedelta
 from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
@@ -13,6 +13,7 @@ from openpyxl import Workbook
 from pydantic import ValidationError
 
 from backend.app import create_app
+from backend.batches import MAX_UPLOAD_BYTES, parse_time
 from backend.config import Settings
 from backend.contracts import (
     CODES,
@@ -357,7 +358,7 @@ class APITests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         return response.json()["id"]
 
-    def upload_workbook(self, identifiers):
+    def upload_workbook(self, identifiers, event_time="8:05"):
         workbook = Workbook()
         workbook.active.append(
             [
@@ -380,7 +381,7 @@ class APITests(unittest.TestCase):
                 [
                     identifier,
                     datetime(2026, 9, index) if index % 2 else f"9/{index}/2026",
-                    "8:05",
+                    event_time,
                     "9/12/2026",
                     "Synthetic unit",
                     "DEMO",
@@ -456,6 +457,140 @@ class APITests(unittest.TestCase):
         self.assertNotIn("EXISTING", response.text)
         self.assertEqual(self.client.get("/api/events").json()["total"], 1)
         self.assertEqual(self.client.get("/api/batches").json(), [])
+
+    def test_excel_time_formats(self):
+        accepted = [
+            ("8:05", time(8, 5)),
+            ("08:05", time(8, 5)),
+            ("8:05:00", time(8, 5)),
+            ("08:05:30", time(8, 5, 30)),
+            ("8:05 AM", time(8, 5)),
+            ("8:05 pm", time(20, 5)),
+            ("8:05:30PM", time(20, 5, 30)),
+            ("12:30 a.m.", time(0, 30)),
+            ("0805", time(8, 5)),
+            ("805", time(8, 5)),
+            (805, time(8, 5)),
+            (1430.0, time(14, 30)),
+            (0, time(0, 0)),
+            (0.5, time(12, 0)),
+            (0.3368055556, time(8, 5)),
+            (0.9999999, time(23, 59, 59)),
+            (timedelta(hours=8, minutes=5), time(8, 5)),
+            (time(8, 5), time(8, 5)),
+            (datetime(2026, 9, 1, 8, 5), time(8, 5)),
+        ]
+        for value, expected in accepted:
+            self.assertEqual(parse_time(value), expected, repr(value))
+        for value in ("25:00", "8:75", "noon", "13:00 PM", "", 2.5, 2460, True, timedelta(days=2)):
+            with self.assertRaises(ValueError, msg=repr(value)):
+                parse_time(value)
+
+        response = self.upload_workbook(["TIME-1", "TIME-2"], event_time="8:05:00 PM")
+        self.assertEqual(response.status_code, 202, response.text)
+        rows = self.client.get("/api/batches/" + response.json()["id"]).json()["items"]
+        self.assertEqual({row["event_time"] for row in rows}, {"20:05:00"})
+        rejected = self.upload_workbook(["TIME-3"], event_time="noon")
+        self.assertEqual(rejected.status_code, 422)
+        self.assertEqual(rejected.json()["detail"], "Row 2: invalid event time.")
+        self.assertEqual(self.client.get("/api/events").json()["total"], 2)
+
+    def test_upload_rejections_and_unknown_batches(self):
+        xlsx = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        for content_type in ("text/csv", "application/octet-stream", xlsx + "; charset=binary"):
+            response = self.client.post(
+                "/api/batches", content=b"x", headers={"Content-Type": content_type}
+            )
+            self.assertEqual(response.status_code, 415, content_type)
+        oversize = self.client.post(
+            "/api/batches",
+            content=b"0" * (MAX_UPLOAD_BYTES + 1),
+            headers={"Content-Type": xlsx},
+        )
+        self.assertEqual(oversize.status_code, 413)
+        for body in (b"", b"PRIVATE not a workbook"):
+            response = self.client.post(
+                "/api/batches", content=body, headers={"Content-Type": xlsx}
+            )
+            self.assertEqual(response.status_code, 422)
+            self.assertNotIn("PRIVATE", response.text)
+        self.assertEqual(self.client.get("/api/batches").json(), [])
+        self.assertEqual(self.client.get("/api/events").json()["total"], 0)
+        self.assertEqual(self.client.get("/api/batches/missing").status_code, 404)
+        self.assertEqual(self.client.post("/api/batches/missing/retry").status_code, 404)
+
+    def test_failed_batch_keeps_finished_results_and_retries(self):
+        services = self.app.state.services
+        analyze = services.analyze
+        calls = []
+
+        def flaky(key, **options):
+            calls.append(key)
+            if len(calls) == 2:
+                raise RuntimeError("SECRET")
+            return analyze(key, **options)
+
+        with patch.object(services, "analyze", side_effect=flaky):
+            response = self.upload_workbook(["FAIL-1", "FAIL-2", "FAIL-3"])
+        self.assertEqual(response.status_code, 202, response.text)
+        key = response.json()["id"]
+        failed = self.client.get("/api/batches/" + key).json()
+        self.assertEqual(failed["batch"]["status"], "failed")
+        self.assertNotIn("SECRET", json.dumps(failed))
+        # The report analysed before the failure keeps its result and tier.
+        tiers = [row["batch_tier"] for row in failed["items"]]
+        self.assertEqual(tiers.count("immediate"), 1)
+        self.assertEqual(tiers.count(None), 2)
+        self.assertEqual(failed["batch"]["counts"], {"immediate": 1})
+        # The others are visibly failed, not pending forever.
+        statuses = sorted(
+            self.client.get("/api/events/" + row["id"] + "/ai").json()["status"]
+            for row in failed["items"]
+        )
+        self.assertEqual(statuses, ["complete", "failed", "failed"])
+        dashboard = self.client.get("/api/dashboard").json()
+        self.assertEqual(dashboard["pending_analysis_count"], 0)
+        self.assertEqual(dashboard["analysis_issue_count"], 2)
+
+        retry = self.client.post(f"/api/batches/{key}/retry")
+        self.assertEqual(retry.status_code, 202, retry.text)
+        complete = self.client.get("/api/batches/" + key).json()
+        self.assertEqual(complete["batch"]["status"], "complete")
+        self.assertEqual(complete["batch"]["counts"], {"immediate": 3})
+        self.assertEqual(self.client.get("/api/dashboard").json()["analysis_issue_count"], 0)
+        self.assertEqual(self.client.post(f"/api/batches/{key}/retry").status_code, 409)
+
+    def test_interrupted_batch_can_be_retried_after_restart(self):
+        with patch.object(self.app.state.services, "queue_batch", return_value=True):
+            response = self.upload_workbook(["STOP-1", "STOP-2"])
+        key = response.json()["id"]
+        self.assertEqual(response.json()["status"], "processing")
+        with TestClient(create_app(self.settings)) as restarted:
+            interrupted = restarted.get("/api/batches/" + key).json()
+            self.assertEqual(interrupted["batch"]["status"], "interrupted")
+            self.assertEqual([row["batch_tier"] for row in interrupted["items"]], [None, None])
+            self.assertEqual(restarted.post(f"/api/batches/{key}/retry").status_code, 202)
+            self.assertEqual(
+                restarted.get("/api/batches/" + key).json()["batch"]["status"], "complete"
+            )
+
+    def test_model_that_loads_but_cannot_predict_is_reported(self):
+        class Broken:
+            version = "severity-loaded-but-broken"
+
+            def predict_event(self, event):
+                raise AttributeError("PRIVATE CONTENT")
+
+        settings = Settings(
+            database=str(Path(self.folder.name) / "broken.db"),
+            embedding_backend="lexical",
+        )
+        with patch.object(SeverityService, "load_model", return_value=Broken()):
+            with TestClient(create_app(settings)) as client:
+                health = client.get("/api/health").json()
+        self.assertEqual(health["models"]["severity"], "unavailable")
+        self.assertIn("AttributeError", health["errors"]["severity"])
+        self.assertNotIn("PRIVATE CONTENT", json.dumps(health))
 
     def test_all_required_routes_and_contract(self):
         key = self.post()
