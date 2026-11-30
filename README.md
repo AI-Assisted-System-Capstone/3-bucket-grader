@@ -192,7 +192,10 @@ So analysts read about a quarter fewer flagged reports for the same goal, at
 the cost of 2 fewer harmed patients flagged on October. DistilBERT is trained
 on a GPU and isn't in git (`distilbert_output/`, gitignored); without that
 folder the app and `predict.py` use the word-counting model. It was trained
-once (one seed); repeat runs were dropped for time.
+once (one seed); repeat runs were dropped for time. The re-tuned cutoff
+(0.1099) is in `distilbert_results/grade_len256_september_retune.json`; with an
+older copy of the model folder, run `python3 -m experiments.distilbert_retune`
+once to apply it.
 
 ### Scoring new reports
 
