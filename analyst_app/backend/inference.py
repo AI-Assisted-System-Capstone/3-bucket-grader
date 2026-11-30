@@ -172,6 +172,69 @@ class SeverityService:
         return self.predict_batch([event])[0]
 
 
+class DistilBertSeverityService(SeverityService):
+    """The adopted severity model: DistilBERT grades the report and sets the
+    review flag; the word-counting model (loaded by the parent class) only
+    supplies the "why this score" words, since DistilBERT cannot list them.
+    """
+
+    @classmethod
+    def load_model(cls, repo, artifacts, distilbert_dir):
+        self = super().load_model(repo, artifacts)  # explainer
+        root, folder = Path(repo), Path(distilbert_dir)
+        names = ["config.json", "calibrator.joblib", "model/model.safetensors"]
+        if not all((folder / name).is_file() for name in names):
+            raise FileNotFoundError("Missing DistilBERT artifacts")
+        pipeline = import_source("midas_severity_pipeline", root / "data_pipeline.py")
+        loader = import_source(
+            "midas_distilbert_model", root / "distilbert_model.py", {"data_pipeline": pipeline}
+        )
+        self.bert = loader.load_distilbert(str(folder))
+        try:
+            import torch
+
+            if torch.backends.mps.is_available():
+                self.bert.network.to("mps")
+            elif torch.cuda.is_available():
+                self.bert.network.to("cuda")
+        except Exception:
+            pass  # CPU is fine, only slower
+        self.cutoff = self.bert.cutoff
+        self.version = "distilbert-" + fingerprint([folder / name for name in names])
+        return self
+
+    def predict_batch(self, events):
+        if not events:
+            return []
+        explained = super().predict_batch(events)  # word-counting: words only
+        text = self.builder(model_frame(events))
+        p = probabilities(self.bert.predict_proba(list(text)), len(GRADES))
+        classes = self.bert.classes_
+        buckets = probabilities(self.upstream.bucket_probs(p, classes), 3)
+        raw = self.upstream.triage_score(p, classes)
+        calibrated = self.bert.calibrator.predict_proba(raw.reshape(-1, 1))
+        positive = list(self.bert.calibrator.classes_).index(1)
+        results = []
+        for i, words in enumerate(explained):
+            bucket = dict(zip(("none", "some", "serious"), map(float, buckets[i])))
+            results.append(
+                SeverityResult(
+                    grade=GRADES[int(classes[p[i].argmax()])],
+                    grade_probabilities={g: float(v) for g, v in zip(GRADES, p[i])},
+                    bucket=max(bucket, key=bucket.get),
+                    bucket_probabilities=bucket,
+                    triage_score_raw=float(raw[i]),
+                    harm_probability_calibrated=float(calibrated[i, positive]),
+                    priority_flag=bool(raw[i] >= self.cutoff),
+                    model_version=self.version,
+                    harm_words=words.harm_words,
+                    safe_words=words.safe_words,
+                    explainer="word-counting",
+                )
+            )
+        return results
+
+
 class EventTypeService:
     @classmethod
     def load_model(cls, repo, artifacts, encoder=None):

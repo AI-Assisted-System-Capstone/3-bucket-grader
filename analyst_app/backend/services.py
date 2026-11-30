@@ -11,6 +11,7 @@ from .inference import (
     EventTypeService,
     FixtureEventType,
     FixtureSeverity,
+    DistilBertSeverityService,
     SeverityService,
     UnavailableModel,
 )
@@ -23,6 +24,22 @@ SELF_CHECK_EVENT = EventInput(
     event_comments="Synthetic startup self-check narrative, not a real report.",
     event_date=date(2000, 1, 1),
 )
+
+
+def load_severity(settings):
+    """DistilBERT when chosen (or, on "auto", when its files exist); else the
+    word-counting model."""
+    from pathlib import Path
+
+    use_bert = settings.severity_model == "distilbert" or (
+        settings.severity_model == "auto"
+        and (Path(settings.distilbert_artifacts) / "config.json").is_file()
+    )
+    if use_bert:
+        return DistilBertSeverityService.load_model(
+            settings.severity_repo, settings.severity_artifacts, settings.distilbert_artifacts
+        )
+    return SeverityService.load_model(settings.severity_repo, settings.severity_artifacts)
 
 
 class JobQueue(Protocol):
@@ -75,9 +92,7 @@ class Services:
         else:
             self.severity = self._load(
                 "severity",
-                lambda: SeverityService.load_model(
-                    settings.severity_repo, settings.severity_artifacts
-                ),
+                lambda: load_severity(settings),
                 self_check=True,
             )
             self.event_type = self._load(

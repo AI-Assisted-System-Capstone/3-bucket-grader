@@ -1,0 +1,41 @@
+{
+  "target_recall_on_september": 0.96,
+  "cutoff_95": 0.13256949186325073,
+  "cutoff_96": 0.1098870113492012,
+  "september_at_new_cutoff": {
+    "reports": 8600,
+    "harmed": 355,
+    "harmed_caught": 341,
+    "recall": 0.9605633802816902,
+    "precision": 0.3710554951033732,
+    "flag_rate": 0.10686046511627907,
+    "serious": 16,
+    "serious_missed": 0,
+    "sensitivity_at_96pct_specificity": 0.9464788732394366,
+    "letter_grade_accuracy": 0.7954651162790698
+  },
+  "october_at_old_cutoff": {
+    "reports": 8312,
+    "harmed": 403,
+    "harmed_caught": 382,
+    "recall": 0.9478908188585607,
+    "precision": 0.4230343300110742,
+    "flag_rate": 0.1086381135707411,
+    "serious": 20,
+    "serious_missed": 1,
+    "sensitivity_at_96pct_specificity": 0.9330024813895782,
+    "letter_grade_accuracy": 0.7888594802694899
+  },
+  "october_at_new_cutoff": {
+    "reports": 8312,
+    "harmed": 403,
+    "harmed_caught": 385,
+    "recall": 0.9553349875930521,
+    "precision": 0.38308457711442784,
+    "flag_rate": 0.12090952839268528,
+    "serious": 20,
+    "serious_missed": 0,
+    "sensitivity_at_96pct_specificity": 0.9330024813895782,
+    "letter_grade_accuracy": 0.7888594802694899
+  }
+}

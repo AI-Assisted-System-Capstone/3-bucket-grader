@@ -130,11 +130,10 @@ Working:
 
 Not done yet:
 
-- Decide whether DistilBERT replaces the current model. If yes, adjust its
-  cutoff on September and make `predict.py` and the app load it.
-- Train DistilBERT more than once, to see how much the numbers move between
-  runs. Each run takes about 40 minutes on a server GPU, about 3 hours on a
-  laptop.
+- DistilBERT was adopted as the main model on Nov 30 (cutoff re-tuned on
+  September only; October 95.5% of harmed flagged, 0 of 20 serious missed,
+  12.1% of reports flagged). It was trained once; repeat runs were dropped
+  for time.
 - The analyst app's event-type model lives in the `11-buckets` repo, so it
   has to be trained there once (`src/prepare_data.py`, `src/baseline.py`).
 - Where the app and real reports will be hosted (HIPAA), logins and roles,

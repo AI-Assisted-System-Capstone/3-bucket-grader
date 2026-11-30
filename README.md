@@ -171,6 +171,29 @@ Experiments and superseded models live in `experiments/` (see its
 them from the repo root as modules, e.g. `python3 -m experiments.error_analysis`,
 which lists the harmed patients the saved production model fails to flag.
 
+### Main model: DistilBERT
+
+DistilBERT is the main severity model (decided Nov 30). In the app it sets the
+grade, the chance of harm and the review flag; the word-counting model stays
+for the "Why this score" words, since DistilBERT can't point to single words.
+Its cutoff was re-tuned on September only (`experiments/distilbert_retune.py`):
+set to catch 96% of September's harmed patients, a one-point margin because a
+95% cutoff fell short the next month in 5 of 7 earlier rolling folds.
+
+| October 2024 (403 harmed) | DistilBERT, Sept-96% cutoff | Word-counting model |
+|---|---|---|
+| Harmed patients flagged | 95.5% (385) | 96.0% (387) |
+| Serious (G–I) missed | 0 of 20 | 2–3 |
+| Reports flagged for review | 12.1% | 16.1% |
+| Flagged reports that were harmed | 38.3% | 28.9% |
+| Sensitivity at 96% specificity | 93.3% | 90.3% |
+
+So analysts read about a quarter fewer flagged reports for the same goal, at
+the cost of 2 fewer harmed patients flagged on October. DistilBERT is trained
+on a GPU and isn't in git (`distilbert_output/`, gitignored); without that
+folder the app and `predict.py` use the word-counting model. It was trained
+once (one seed); repeat runs were dropped for time.
+
 ### Scoring new reports
 
 ```bash
@@ -424,14 +447,10 @@ sponsor's code itself isn't in the repo.
 - [x] **Try cheap improvements to the word-counting model.**
       `experiments/improve_sensitivity.py` tested 11 settings on June–September.
       The best (letter-level features, C=4) reached 91.6% on October, vs 90.3%.
-- [ ] **Decide whether DistilBERT replaces the current model.** It beats it on
-      catching harm and raises fewer false alarms, but it needs a GPU to
-      train, is harder to explain, and its cutoff needs adjusting on
-      September (recall came in at 94.8%, just under the 95% target). If
-      adopted, `predict.py` and `analyst_app/` need to load it.
-- [ ] **Train DistilBERT more than once.** Each result above is one training
-      run; a second or third run with a different random start would show
-      how much the numbers move.
+- [x] **Decide whether DistilBERT replaces the current model.** Yes; see
+      "Scoring new reports". The app loads it; `predict.py --model distilbert`.
+- [ ] **Train DistilBERT more than once.** Dropped for time; every DistilBERT
+      number is from one training run, a stated limitation.
 - [ ] **Target the "quiet" serious misses.** Try features for hedged,
       potential-harm phrasing, or a second-stage check for reports that
       mention a high-risk medication or event but score low. Wait until the
@@ -473,12 +492,10 @@ something from someone else, it says so.
 
 ### Devanshi (severity model, repo)
 
-- [ ] **Decide if DistilBERT becomes our main model.** It catches more harmed
-      patients (94.3% vs 90.3%) and raises fewer false alarms, but it's
-      slower and harder to explain. Write down the decision and why.
-- [ ] **If yes, fix its cutoff on September.** Its recall came in at 94.8%,
-      just under our 95% goal. Pick a slightly lower cutoff using September
-      only, never October.
+- [x] **Decide if DistilBERT becomes our main model.** Yes (Nov 30): fewer
+      reports to read for the same harm goal, no serious case missed in October.
+- [x] **If yes, fix its cutoff on September.** Set for 96% recall on September
+      only; October came in at 95.5% (385 of 403), above the goal.
 - [x] **Ask the sponsor the open questions.** Answers are under "Sponsor
       and team answers" above.
 - [ ] **Send the sponsor the head-to-head results.**
@@ -491,7 +508,8 @@ something from someone else, it says so.
       its model, tokenizer, calibrator and September cutoff to `final/`
       (`distilbert_model.py`). Untested on a real trained model until it's
       been re-run once with this change.
-- [ ] **Run `finetune_distilbert.py` 2 more times with different `--seed`s.**
+- [ ] ~~**Run `finetune_distilbert.py` 2 more times with different `--seed`s.**~~
+      Dropped for time (no GPU access before the deadline).
       The option is added (seed 42 is the committed run; others write
       `..._seed<S>.json`), but the runs still need a GPU. Every result we have is from one run, so
       this shows how much the numbers move by chance. Each run takes about
@@ -522,8 +540,8 @@ something from someone else, it says so.
       `rolling_evaluation.py` also save those reports to a CSV (gitignored,
       like `rolling_serious_misses.csv`), read some, and write down what they
       have in common.
-- [ ] **Run the rolling evaluation for DistilBERT** if we adopt it. It
-      retrains once per month, so it needs a server GPU (several hours).
+- [ ] ~~**Run the rolling evaluation for DistilBERT.**~~ Dropped for time: it
+      retrains once per month and needs several GPU hours.
 
 ### Rushil (app backend, patterns)
 
@@ -531,8 +549,10 @@ something from someone else, it says so.
       `../11-buckets` when that repo is checked out next to this one and its
       `outputs/baseline/model_seed0.pt` exists (train it with
       `src/prepare_data.py` then `src/baseline.py` in `11-buckets`).
-- [ ] **Switch the app's severity model to DistilBERT** if we adopt it, once
-      Madhura's `predict.py` option exists.
+- [x] **Switch the app's severity model to DistilBERT.** The app uses it when
+      `distilbert_output/grade_len256/final/` exists (`MIDAS_SEVERITY_MODEL`
+      = `auto` / `distilbert` / `tfidf`), with the word-counting model for
+      "Why this score".
 - [x] **Check how good the "similar reports" are.** 20 October reports × 5
       matches labelled: precision@5 **0.44**, top match related 50% of the time,
       at least one related match for 15 of 20, and every "Very similar" (≥ 0.80)

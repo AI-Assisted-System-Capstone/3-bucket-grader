@@ -11,6 +11,7 @@ export type Severity = {
   // Words that moved this report's harm score up / down most.
   harm_words?: WordEffect[];
   safe_words?: WordEffect[];
+  explainer?: string | null;
 };
 export type WordEffect = { term: string; effect: number };
 export type EventType = {

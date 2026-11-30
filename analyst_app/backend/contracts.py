@@ -65,6 +65,8 @@ class SeverityResult(BaseModel):
     # of the summed E-I probability (local linear estimate), not a cause.
     harm_words: List[dict] = Field(default_factory=list)
     safe_words: List[dict] = Field(default_factory=list)
+    # Set when the words come from a different model than the grade.
+    explainer: Optional[str] = None
 
 
 class EventTypeResult(BaseModel):

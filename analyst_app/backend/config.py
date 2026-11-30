@@ -20,6 +20,10 @@ class Settings(BaseModel):
     embedding_backend: Literal["minilm", "lexical"] = "minilm"
     severity_repo: str = str(SEVERITY_REPO)
     severity_artifacts: str = str(SEVERITY_REPO / "severity_model")
+    # The adopted model. "auto" uses DistilBERT when its folder exists (it is
+    # trained on a GPU and not in git) and the word-counting model otherwise.
+    severity_model: Literal["auto", "distilbert", "tfidf"] = "auto"
+    distilbert_artifacts: str = str(SEVERITY_REPO / "distilbert_output" / "grade_len256" / "final")
     event_type_repo: str = EVENT_TYPE_REPO
     event_type_artifacts: str = EVENT_TYPE_ARTIFACTS
     top_n: int = Field(default=5, ge=1, le=10000)

@@ -1195,9 +1195,11 @@ function EventDetail() {
                     <div className="why-flagged">
                       <h3>Why this score</h3>
                       <p className="muted">
-                        Words in this report that pushed the AI toward harm.
-                        They show what the AI noticed, not what caused the
-                        event, and it does not understand "not" or "no".
+                        {a.severity.explainer
+                          ? "The grade comes from a model that reads the whole report and cannot point to single words. These are the words a simpler word-counting model weighed for the same report; the two usually agree, but not always. "
+                          : "Words in this report that pushed the AI toward harm. "}
+                        They show what was noticed, not what caused the event,
+                        and "not" or "no" is not understood.
                       </p>
                       <WordList words={a.severity.harm_words} />
                       {!!a.severity.safe_words?.filter((w) => Math.abs(w.effect) >= 0.005).length && (
