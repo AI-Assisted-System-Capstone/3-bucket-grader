@@ -871,24 +871,6 @@ hr {
 .filter-row input {
   min-width: 150px;
 }
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  overflow: hidden;
-}
-.segmented button {
-  border: 0;
-  border-radius: 0;
-  background: #fff;
-  color: var(--ink);
-  padding: 7px 14px;
-  font-weight: 600;
-}
-.segmented button[aria-pressed="true"] {
-  background: var(--teal);
-  color: #fff;
-}
 .trend-table-wrap {
   overflow-x: auto;
 }
@@ -1263,9 +1245,14 @@ details small {
   min-height: 38px;
   background: transparent;
 }
-.segmented button[aria-pressed="true"] {
-  background: white;
+.segmented button {
   color: var(--ink);
+  font-weight: 600;
+}
+.segmented button[aria-pressed="true"],
+.segmented button[aria-pressed="true"]:hover {
+  background: var(--teal);
+  color: #fff;
   box-shadow: 0 1px 3px #21354726;
 }
 .segmented button:hover {
@@ -1834,4 +1821,8 @@ td small,
 }
 .rename-form input {
   min-width: 320px;
+}
+
+.next-report {
+  margin-top: 14px;
 }

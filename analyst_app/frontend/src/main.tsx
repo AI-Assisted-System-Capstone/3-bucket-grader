@@ -1324,20 +1324,6 @@ function EventDetail() {
                   Decision saved.
                 </div>
               )}
-              {queueNext.data &&
-                (queueNext.data.items.find((e) => e.id !== id) ? (
-                  <Link
-                    className="button next-report"
-                    to={
-                      "/events/" +
-                      queueNext.data.items.find((e) => e.id !== id)!.id
-                    }
-                  >
-                    Next report in the queue <ArrowRight size={16} />
-                  </Link>
-                ) : (
-                  <p className="muted">No more reports waiting for review.</p>
-                ))}
               <form
                 className="form"
                 onSubmit={feedback}
@@ -1416,6 +1402,20 @@ function EventDetail() {
                       : "Save decision"}
                 </button>
               </form>
+              {queueNext.data &&
+                (queueNext.data.items.find((e) => e.id !== id) ? (
+                  <Link
+                    className="button secondary next-report"
+                    to={
+                      "/events/" +
+                      queueNext.data.items.find((e) => e.id !== id)!.id
+                    }
+                  >
+                    Next report in the queue <ArrowRight size={16} />
+                  </Link>
+                ) : (
+                  <p className="muted">No more reports waiting for review.</p>
+                ))}
             </section>
           </aside>
           <div className="report-rest">
