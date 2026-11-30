@@ -55,6 +55,7 @@ export type ThemeTrends = {
   overall: number[];
   themes: ThemeTrendRow[];
   report_count: number;
+  unthemed?: number[];
 };
 export type MedicationRow = {
   medication: string;

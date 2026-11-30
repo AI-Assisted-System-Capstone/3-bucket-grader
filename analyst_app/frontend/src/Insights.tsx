@@ -20,7 +20,7 @@ function query(values: Record<string, string>) {
 function label(start: string, period: string) {
   const d = new Date(start + "T00:00:00");
   return period === "month"
-    ? d.toLocaleDateString(undefined, { month: "short", year: "2-digit" })
+    ? d.toLocaleDateString(undefined, { month: "short", year: "numeric" })
     : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
 }
 
@@ -50,6 +50,9 @@ function Segmented({
     </div>
   );
 }
+
+const sharePct = (v: number) =>
+  v > 0 && v < 0.01 ? "<1%" : `${Math.round(v * 100)}%`;
 
 function shade(count: number, max: number) {
   if (!count) return "transparent";
@@ -81,13 +84,21 @@ export function ThemeTrendsPanel({
   const rows = d ? (showAll ? d.themes : d.themes.slice(0, limit)) : [];
   const max = Math.max(1, ...rows.flatMap((r) => r.counts));
   const spiking = d?.themes.filter((r) => r.spikes.length).length || 0;
+  const spikeIdx = d ? d.themes.flatMap((r) => r.spikes) : [];
+  const spikeRange = spikeIdx.length
+    ? [Math.min(...spikeIdx), Math.max(...spikeIdx)]
+        .map((i) => label(d!.periods[i], period))
+        .filter((v, i, all) => all.indexOf(v) === i)
+        .join(" – ")
+    : "";
   return (
     <section className="panel">
       <div className="section-title">
         <h2>{themeId ? "Reports over time" : "Themes over time"}</h2>
         {!themeId && !!spiking && (
           <Tag kind="watch">
-            {spiking} {spiking === 1 ? "theme has" : "themes have"} a spike
+            {spiking} {spiking === 1 ? "theme has" : "themes have"} a spike ·{" "}
+            {spikeRange}
           </Tag>
         )}
       </div>
@@ -167,6 +178,17 @@ export function ThemeTrendsPanel({
                       <td key={i}>{c}</td>
                     ))}
                     <td>{d.report_count}</td>
+                  </tr>
+                )}
+                {!themeId && d.unthemed?.some(Boolean) && (
+                  <tr className="muted">
+                    <th scope="row" title="Reports not close to any theme yet. Newer reports often are until themes are updated.">
+                      Not in any theme yet
+                    </th>
+                    {d.unthemed.map((c, i) => (
+                      <td key={i}>{c || ""}</td>
+                    ))}
+                    <td>{d.unthemed.reduce((a, b) => a + b, 0)}</td>
                   </tr>
                 )}
                 {rows.map((r) => (
@@ -323,7 +345,7 @@ export function MedicationsPage() {
                     Share everywhere
                   </th>
                   <th scope="col" className="num">
-                    AI-suggested harm
+                    Of these, AI suggests harm
                   </th>
                   <th scope="col"></th>
                 </tr>
@@ -333,10 +355,8 @@ export function MedicationsPage() {
                   <tr key={m.medication}>
                     <td>{m.medication}</td>
                     <td className="num">{m.count}</td>
-                    <td className="num">{(m.share * 100).toFixed(0)}%</td>
-                    <td className="num">
-                      {(m.overall_share * 100).toFixed(0)}%
-                    </td>
+                    <td className="num">{sharePct(m.share)}</td>
+                    <td className="num">{sharePct(m.overall_share)}</td>
                     <td className="num">{m.harm_count}</td>
                     <td>
                       {m.unusual && (

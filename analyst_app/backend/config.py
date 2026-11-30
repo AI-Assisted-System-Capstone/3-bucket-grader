@@ -35,7 +35,7 @@ class Settings(BaseModel):
     cluster_distance: float = Field(default=0.50, gt=0, le=2)
     minimum_cluster_size: int = Field(default=3, ge=2)
     cluster_method: Literal["hdbscan", "agglomerative"] = "agglomerative"
-    minimum_event_count: int = Field(default=3, ge=1)
+    minimum_event_count: int = Field(default=5, ge=1)  # fewer is never "rising"
     minimum_percent_increase: float = Field(default=50, ge=0)
     z_score_threshold: float = Field(default=2, ge=0)
     baseline_weeks: int = Field(default=8, ge=2)

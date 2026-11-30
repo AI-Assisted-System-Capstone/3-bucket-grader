@@ -24,8 +24,9 @@ export const TIER_NAMES: Record<string, string> = {
 };
 export const TIER_HELP: Record<string, string> = {
   immediate:
-    "The AI's harm estimate is above the review cutoff, or the report mentions a death or cardiac arrest.",
-  secondary: "Suggested grade D or above, but below the review cutoff.",
+    "Harm is possible: the AI's harm score passed the review cutoff (set to catch 95% of harmed patients), or the report mentions a death or cardiac arrest.",
+  secondary:
+    "Suggested grade D or higher, but the harm estimate is below the review cutoff and no death or arrest is mentioned.",
   routine: "Suggested grade C or below and below the review cutoff.",
   unscored: "The AI has not finished with this report.",
 };

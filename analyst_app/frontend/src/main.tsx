@@ -388,6 +388,9 @@ function EventTable({
                       {f}
                     </small>
                   ))}
+                  {tier === "immediate" && !e.ai?.safety_flags?.length && (
+                    <small>Harm score passed the review cutoff</small>
+                  )}
                   {e.ai?.novelty?.novel && (
                     <Tag kind="watch">New kind of event</Tag>
                   )}
@@ -650,6 +653,9 @@ function Worklist() {
               <option value={item.id} key={item.id}>
                 {new Date(item.uploaded_at).toLocaleString()} ·{" "}
                 {item.report_count} reports
+                {item.new_count < item.report_count
+                  ? ` (${item.new_count} new)`
+                  : ""}
               </option>
             ))}
           </select>
@@ -882,7 +888,16 @@ function Matches({
             <div className="match-why">
               <span className="why-label">Why it matched:</span>
               {m.reasons?.length ? (
-                m.reasons.map((r) => <Tag key={r}>{r}</Tag>)
+                <>
+                  {m.reasons.map((r) => (
+                    <Tag key={r}>{r}</Tag>
+                  ))}
+                  {m.reasons.every((r) => /^Same (location|service)/.test(r)) && (
+                    <span className="muted">
+                      Only the setting matches, not the event itself
+                    </span>
+                  )}
+                </>
               ) : (
                 <span className="muted">Similar overall wording</span>
               )}
@@ -926,6 +941,16 @@ function EventDetail() {
   const r = report.data,
     a = ai.data;
   const [nextId, setNextId] = useState<string | null>(null);
+  const savedNote = useRef<HTMLDivElement>(null);
+  const queueNext = useLoad<{ items: Event[] }>(
+    "/events?filter=unreviewed&limit=2",
+    tick,
+    true,
+  );
+  useEffect(() => {
+    if (nextId !== null)
+      savedNote.current?.scrollIntoView?.({ block: "center" });
+  }, [nextId, tick]);
   const decisionForm = useRef<HTMLFormElement>(null);
   useEffect(() => {
     setNotice("");
@@ -941,10 +966,7 @@ function EventDetail() {
     const f = new FormData(e.currentTarget);
     try {
       await api(`/events/${id}/feedback`, Object.fromEntries(f));
-      const next = await api<{ items: Event[] }>(
-        "/events?filter=unreviewed&limit=2",
-      );
-      setNextId(next.items.find((e) => e.id !== id)?.id || "");
+      setNextId("saved");
       setTick(tick + 1);
     } catch (e) {
       setError((e as Error).message);
@@ -1026,8 +1048,8 @@ function EventDetail() {
         </div>
       )}
       {r && (
-        <div className="detail-grid">
-          <div>
+        <div className="detail-grid report-grid">
+          <div className="report-top">
             <section className="panel">
               <div className="section-title">
                 <h2>What the reporter wrote</h2>
@@ -1107,84 +1129,8 @@ function EventDetail() {
                 </p>
               </section>
             )}
-            <section className="panel">
-              <div className="section-title">
-                <h2>Similar earlier reports</h2>
-                <form
-                  className="row"
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    setN(Number(requestedN));
-                  }}
-                >
-                  <label className="inline">
-                    Show{" "}
-                    <select
-                      aria-label="Number of similar reports"
-                      value={requestedN}
-                      onChange={(e) => {
-                        setRequestedN(e.target.value);
-                        setN(Number(e.target.value));
-                      }}
-                    >
-                      {[5, 10, 25].map((v) => (
-                        <option key={v} value={v}>
-                          {v}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                </form>
-              </div>
-              <p className="muted">
-                Reports from up to a year before this one that describe a
-                similar event, closest first. Similar does not mean same cause.
-              </p>
-              {a?.novelty?.novel && (
-                <p className="callout">
-                  <Tag kind="watch">New kind of event</Tag> Nothing from the
-                  past year reads much like this report. It may be a kind of
-                  event the hospital has not seen recently, so it is worth a
-                  close look.
-                </p>
-              )}
-              <ErrorNote text={matches.error} />
-              {matches.loading && (
-                <Loading text="Finding historical matches…" />
-              )}
-              {matches.data && <Matches matches={matches.data} />}
-            </section>
-            <section className="panel">
-              <h2>Part of these themes</h2>
-              <p className="muted">
-                Groups of reports that describe similar events. Open one to see
-                how often it happens.
-              </p>
-              {a?.themes.map((m) => {
-                const status = a.trend_context.find(
-                  (t) => t && t.theme_id === m.theme_id,
-                )?.status;
-                return (
-                  <Link
-                    className="theme-row"
-                    to={"/trends/" + m.theme_id}
-                    key={m.theme_id}
-                  >
-                    <Layers3 size={16} />
-                    {m.label}
-                    <span className="muted">
-                      {m.membership_score >= 0.85 ? "strong fit" : "fits"}
-                    </span>
-                    {status && <Tag kind={status}>{TREND_WORDS[status]}</Tag>}
-                  </Link>
-                );
-              })}
-              {!ai.loading && !ai.error && !a?.themes.length && (
-                <p className="muted">Not part of any theme yet.</p>
-              )}
-            </section>
           </div>
-          <aside>
+          <aside className="report-aside">
             <section className="panel ai-panel">
               <div className="section-title">
                 <h2>
@@ -1227,16 +1173,24 @@ function EventDetail() {
                             : "Routine"}
                     </dd>
                   </dl>
-                  {(HARM_GRADES.includes(a.severity.grade) !==
-                    a.severity.harm_probability_calibrated >= 0.5 ||
-                    (!!a.safety_flags?.length &&
-                      !HARM_GRADES.includes(a.severity.grade))) && (
+                  {!!a.safety_flags?.length &&
+                  !HARM_GRADES.includes(a.severity.grade) ? (
                     <p className="callout">
-                      The suggested grade and the chance of harm point in
-                      different directions, so the AI is unsure about this
-                      report. Read the narrative closely.
+                      The AI suggests grade {a.severity.grade} (no harm), but the
+                      report {a.safety_flags.join(" and ").toLowerCase()}. Treat
+                      the AI grade as unreliable here and read the narrative
+                      closely.
                     </p>
-                  )}
+                  ) : HARM_GRADES.includes(a.severity.grade) !==
+                    a.severity.harm_probability_calibrated >= 0.5 ? (
+                    <p className="callout">
+                      The AI's most likely grade is {a.severity.grade} (
+                      {HARM_GRADES.includes(a.severity.grade) ? "harm" : "no harm"}),
+                      but its overall chance of harm is{" "}
+                      {pct(a.severity.harm_probability_calibrated)}: it is unsure
+                      about this report. Read the narrative closely.
+                    </p>
+                  ) : null}
                   {!!a.severity.harm_words?.length && (
                     <div className="why-flagged">
                       <h3>Why this score</h3>
@@ -1275,8 +1229,12 @@ function EventDetail() {
                       percent
                     />
                     <p className="muted">
-                      Review-cutoff score (technical):{" "}
-                      {a.severity.triage_score_raw.toFixed(3)}
+                      These raw grade scores lean toward harm on purpose, so
+                      that harm is rarely missed. Together the harm grades
+                      (E–I) make {pct(a.severity.triage_score_raw)}; the
+                      "chance of harm" above is that same score adjusted to how
+                      often harm really happens. A report goes to Review first
+                      when the raw score passes the review cutoff.
                     </p>
                   </details>
                 </>
@@ -1295,7 +1253,11 @@ function EventDetail() {
                 <>
                   <b>{a.event_type.event_type_label}</b>
                   <p className="muted">
-                    AI is {pct(a.event_type.confidence)} sure
+                    AI is{" "}
+                    {a.event_type.confidence > 0.99
+                      ? "over 99%"
+                      : pct(a.event_type.confidence)}{" "}
+                    sure
                     {a.event_type.fixture ? " · sample" : ""}
                   </p>
                 </>
@@ -1358,15 +1320,24 @@ function EventDetail() {
                 </div>
               ))}
               {nextId !== null && (
-                <div className="notice" role="status">
-                  Decision saved.{" "}
-                  {nextId ? (
-                    <Link to={"/events/" + nextId}>Next report in the queue →</Link>
-                  ) : (
-                    "No more reports waiting for review."
-                  )}
+                <div className="notice" role="status" ref={savedNote}>
+                  Decision saved.
                 </div>
               )}
+              {queueNext.data &&
+                (queueNext.data.items.find((e) => e.id !== id) ? (
+                  <Link
+                    className="button next-report"
+                    to={
+                      "/events/" +
+                      queueNext.data.items.find((e) => e.id !== id)!.id
+                    }
+                  >
+                    Next report in the queue <ArrowRight size={16} />
+                  </Link>
+                ) : (
+                  <p className="muted">No more reports waiting for review.</p>
+                ))}
               <form
                 className="form"
                 onSubmit={feedback}
@@ -1438,11 +1409,100 @@ function EventDetail() {
                   <textarea name="note" maxLength={2000} />
                 </label>
                 <button disabled={saving}>
-                  {saving ? "Saving…" : "Save decision"}
+                  {saving
+                    ? "Saving…"
+                    : r.analyst_decisions?.length
+                      ? "Save a changed decision"
+                      : "Save decision"}
                 </button>
               </form>
             </section>
           </aside>
+          <div className="report-rest">
+            <section className="panel">
+              <div className="section-title">
+                <h2>Similar earlier reports</h2>
+                <form
+                  className="row"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    setN(Number(requestedN));
+                  }}
+                >
+                  <label className="inline">
+                    Show{" "}
+                    <select
+                      aria-label="Number of similar reports"
+                      value={requestedN}
+                      onChange={(e) => {
+                        setRequestedN(e.target.value);
+                        setN(Number(e.target.value));
+                      }}
+                    >
+                      {[5, 10, 25].map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                </form>
+              </div>
+              <p className="muted">
+                Reports from up to a year before this one that describe a
+                similar event, closest first. Similar does not mean same cause.
+              </p>
+              {a?.novelty?.novel && (
+                <p className="callout">
+                  <Tag kind="watch">New kind of event</Tag> This report is less
+                  like the reports before it (up to a year back) than 95% of
+                  reports are. The list below is the closest there is, but
+                  none is close. It may be a kind of event the hospital has not
+                  seen recently, so it is worth a close look.
+                </p>
+              )}
+              {a && a.status !== "pending" && a.novelty == null && (
+                <p className="muted">
+                  Too few earlier reports to judge whether this is a new kind
+                  of event.
+                </p>
+              )}
+              <ErrorNote text={matches.error} />
+              {matches.loading && (
+                <Loading text="Finding historical matches…" />
+              )}
+              {matches.data && <Matches matches={matches.data} />}
+            </section>
+            <section className="panel">
+              <h2>Part of these themes</h2>
+              <p className="muted">
+                Groups of reports that describe similar events. Open one to see
+                how often it happens.
+              </p>
+              {a?.themes.map((m) => {
+                const status = a.trend_context.find(
+                  (t) => t && t.theme_id === m.theme_id,
+                )?.status;
+                return (
+                  <Link
+                    className="theme-row"
+                    to={"/trends/" + m.theme_id}
+                    key={m.theme_id}
+                  >
+                    <Layers3 size={16} />
+                    {m.label}
+                    <span className="muted">
+                      {m.membership_score >= 0.85 ? "strong fit" : "fits"}
+                    </span>
+                    {status && <Tag kind={status}>{TREND_WORDS[status]}</Tag>}
+                  </Link>
+                );
+              })}
+              {!ai.loading && !ai.error && !a?.themes.length && (
+                <p className="muted">Not part of any theme yet.</p>
+              )}
+            </section>
+          </div>
         </div>
       )}
     </>
@@ -1562,7 +1622,9 @@ function Trends() {
       {patterns.data && !!patterns.data.length && (
         <div className="section-title">
           <h2>
-            {showAllCards ? "All themes" : "Rising themes and the largest steady ones"}
+            {showAllCards
+              ? "All themes (hospital-wide, last full week)"
+              : "Rising themes and the largest steady ones (hospital-wide, last full week)"}
           </h2>
           <span className="muted">{patterns.data.length} themes in total</span>
         </div>

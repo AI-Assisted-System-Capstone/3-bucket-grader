@@ -185,7 +185,7 @@ export function Dashboard() {
     {
       label: "Review first",
       value: data?.priority_unreviewed_count,
-      note: "Likely harm, or mentions a death. Not yet reviewed.",
+      note: "Harm is possible, or the report mentions a death. Not yet reviewed.",
       filter: "priority",
       Icon: AlertTriangle,
     },
@@ -422,8 +422,8 @@ export function Dashboard() {
               </Link>
             </div>
             <p className="muted">
-              Groups of similar reports, rising ones first. A theme shows what
-              is being reported, not why it happens.
+              Hospital-wide, last full week. Groups of similar reports, rising
+              ones first; a theme shows what is reported, not why.
             </p>
             {stalePatterns && (
               <div className="stale-note">

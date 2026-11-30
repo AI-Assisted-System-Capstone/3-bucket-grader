@@ -15,8 +15,14 @@ SEVERITY_FILTERS = ("", "none", "some", "serious", "harm")
 GROUP_FIELDS = {"location": "location_name", "service": "encounter_service"}
 
 
+GRADE_GROUP = {"A": "none", "B1": "none", "B2": "none", "C": "none", "D": "none",
+               "E": "some", "F": "some", "G": "serious", "H": "serious", "I": "serious"}
+
+
 def _bucket(ai):
-    return ((ai or {}).get("severity") or {}).get("bucket")
+    """Harm group of the AI's suggested grade, the one every page shows
+    (the separate bucket head can disagree with the letter grade)."""
+    return GRADE_GROUP.get(((ai or {}).get("severity") or {}).get("grade"))
 
 
 def keep(record, ai, location="", service="", severity=""):
@@ -82,13 +88,22 @@ def theme_trends(snapshot, settings, period="week", location="", service="", sev
         if keep(r, ai.get(key), location, service, severity)
     }
     if not kept:
-        return dict(period=period, periods=[], overall=[], themes=[], report_count=0)
-    periods = _periods(min(kept.values()), max(kept.values()), period)
+        return dict(period=period, periods=[], overall=[], themes=[], report_count=0, unthemed=[])
+    # Always the whole workspace's date range, so a filter never hides the
+    # last weeks; they show as zeros instead.
+    every = [date.fromisoformat(str(r["event_date"])) for r in events.values()]
+    periods = _periods(min(every), max(every), period)
     index = {p: i for i, p in enumerate(periods)}
     members = defaultdict(Counter)
+    in_any = set()
     for row in snapshot["event_themes"]:
+        if row["event_id"] in kept:
+            in_any.add(row["event_id"])
         if row["theme_id"] in themes and row["event_id"] in kept:
             members[row["theme_id"]][index[period_start(kept[row["event_id"]], period)]] += 1
+    unthemed = Counter(
+        index[period_start(d, period)] for key, d in kept.items() if key not in in_any
+    )
     overall = Counter(index[period_start(d, period)] for d in kept.values())
     rows = []
     for key, theme in themes.items():
@@ -104,6 +119,9 @@ def theme_trends(snapshot, settings, period="week", location="", service="", sev
         overall=[overall[i] for i in range(len(periods))],
         themes=rows,
         report_count=len(kept),
+        # Reports close to no theme: newer reports often are until themes are
+        # updated, which would otherwise look like every theme falling.
+        unthemed=[unthemed[i] for i in range(len(periods))],
     )
 
 
@@ -121,7 +139,7 @@ def medication_table(snapshot, group="location", severity="", min_count=3, ratio
     for record in snapshot["events"]:
         if not keep(record, ai.get(record["id"]), severity=severity):
             continue
-        names = medications(record)
+        names = [n for n in medications(record) if not n.startswith("unknown")]
         department = str(record.get(field) or "").strip()
         if not names or not department or department.lower() in {"none", "nan"}:
             continue

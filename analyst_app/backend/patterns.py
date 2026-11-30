@@ -118,15 +118,29 @@ REPORT_STOP_WORDS = sorted(
 _TOKEN = re.compile(r"[a-z][a-z0-9-]+")
 
 
+def _surface(term, texts):
+    """The term as reports usually write it, so "ct" shows as "CT"."""
+    forms = Counter(
+        m.group(0)
+        for t in texts[:200]
+        for m in re.finditer(r"\b" + re.escape(term) + r"\b", t, re.I)
+    )
+    best = forms.most_common(1)[0][0] if forms else term
+    return best if best.isupper() and len(best) <= 5 else best.lower()
+
+
 def _readable(keywords):
-    """'specimen mislabeled', 'lab' -> 'Specimen mislabeled, lab'."""
-    picked = []
+    """Lead with the best two-word phrase ("medication list", "weight entered"),
+    which says more than single words, then add one distinct word:
+    ['list', 'discharge', 'medication list'] -> 'Medication list, discharge'."""
+    phrases = [k for k in keywords if " " in k]
+    picked = [phrases[0]] if phrases else []
     for word in keywords:
-        if any(word in other or other in word for other in picked):
-            continue
-        picked.append(word)
         if len(picked) == 2:
             break
+        if any(w.lower() in p.lower().split() or p.lower() in w.lower() for p in picked for w in word.split()):
+            continue
+        picked.append(word)
     text = ", ".join(picked) or "Recurring reports"
     return text[:1].upper() + text[1:]
 
@@ -168,7 +182,15 @@ class KeywordNamer:
         keywords = [str(self.terms[i]) for i in order[:6] if scores[i] > 0]
         if not keywords:
             keywords = ["Recurring reports"]
-        return dict(name=_readable(keywords), keywords=keywords)
+        # A two-word phrase must appear in 15%+ of the theme, not just a pair that
+        # only meets across a sentence break in a few reports.
+        lowered = [t.lower() for t in texts]
+        usable = [
+            k for k in keywords
+            if " " not in k
+            or sum(bool(re.search(r"\b" + re.escape(k) + r"\b", t)) for t in lowered) >= 0.15 * len(texts)
+        ] or keywords
+        return dict(name=_readable([_surface(k, texts) for k in usable]), keywords=keywords)
 
 
 def theme_signature(keywords):

@@ -640,7 +640,7 @@ describe("analyst UX regression checks", () => {
     await screen.findByText("New kind of event");
     cleanup();
     open("/events/test-event");
-    await screen.findByText(/Nothing from the\s+past year reads much like this report/);
+    await screen.findByText(/less\s+like the reports before it/);
   });
 
   it("lists the words that raised and lowered the harm score", async () => {

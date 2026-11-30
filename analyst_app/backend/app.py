@@ -195,17 +195,21 @@ def create_app(settings=None, encoder=None):
         key: str, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)
     ):
         saved = batch(key)
-        snapshot = app.state.db.snapshot("events", "analyst_feedback")
+        snapshot = app.state.db.snapshot("events", "analyst_feedback", "ai_results")
         members = set(saved["event_ids"])
         snapshot["events"] = [record for record in snapshot["events"] if record["id"] in members]
-        snapshot["ai_results"] = list(saved["results"].values())
+        if saved["status"] not in ("pending", "processing"):
+            # A finished upload shows its results as they were when it ran.
+            snapshot["ai_results"] = list(saved["results"].values())
+        # While it runs, current results, so reports graded earlier keep showing.
         rows = {record["id"]: record for record in event_rows(snapshot)}
         records = [rows[event_id] for event_id in saved["event_ids"]]
-        done = saved["status"] != "processing"
+        done = saved["status"] not in ("pending", "processing")
         for record in records:
             # Recomputed so batches saved before a rule change rank like the worklist.
+            ready = record["ai"] and record["ai"].get("status") in ("complete", "partial")
             record["batch_tier"] = (
-                review_tier(record["ai"], record["event_comments"]) if done and record["ai"] else None
+                review_tier(record["ai"], record["event_comments"]) if ready else None
             )
         if done:
             records.sort(key=review_order)

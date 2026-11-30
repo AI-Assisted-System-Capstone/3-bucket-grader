@@ -12,7 +12,8 @@ def event(key, day, location="NICU", service="PEDS", med=""):
 
 
 def ai(key, bucket):
-    return dict(event_id=key, severity=dict(bucket=bucket))
+    grade = {"none": "C", "some": "E", "serious": "H"}[bucket]
+    return dict(event_id=key, severity=dict(bucket=bucket, grade=grade))
 
 
 class InsightTests(unittest.TestCase):

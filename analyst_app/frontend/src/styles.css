@@ -507,7 +507,6 @@ main {
 }
 .pattern-card h3 {
   margin-bottom: 8px;
-  text-transform: capitalize;
   min-height: 45px;
   overflow-wrap: anywhere;
 }
@@ -1343,7 +1342,6 @@ details small {
   text-underline-offset: 3px;
 }
 .dashboard-pattern h3 {
-  text-transform: capitalize;
   margin: 10px 0 6px;
   font-size: 14px;
   overflow-wrap: anywhere;
@@ -1812,4 +1810,28 @@ td small,
 .panel h3 + .row + button,
 .panel .row + button.compact {
   margin-top: 12px;
+}
+
+/* Report page: narrative, then (beside it, or below it on narrow screens) the
+   AI suggestion and decision, then similar reports and themes. */
+.report-grid {
+  grid-template-areas: "top aside" "rest aside";
+  grid-template-rows: auto 1fr;
+}
+.report-top {
+  grid-area: top;
+}
+.report-aside {
+  grid-area: aside;
+}
+.report-rest {
+  grid-area: rest;
+}
+@media (max-width: 1200px) {
+  .report-grid {
+    grid-template-areas: "top" "aside" "rest";
+  }
+}
+.rename-form input {
+  min-width: 320px;
 }

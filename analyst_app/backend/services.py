@@ -167,7 +167,18 @@ class Services:
             batch = self.db.get("import_batches", key)
             events = [self.db.get("events", event_id) for event_id in batch["event_ids"]]
             for event in sorted(events, key=lambda record: record["event_date"]):
-                result = self.analyze(event["id"], refresh_summaries=False)
+                # A report already graded by the same models (a re-uploaded
+                # export) keeps its result instead of being graded again.
+                stored = self.db.get("ai_results", event["id"])
+                current = {
+                    "severity": getattr(self.severity, "version", None),
+                    "event_type": getattr(self.event_type, "version", None),
+                    "pattern": getattr(self.pattern, "version", None),
+                }
+                if stored and stored.get("status") == "complete" and stored.get("model_versions") == current:
+                    result = stored
+                else:
+                    result = self.analyze(event["id"], refresh_summaries=False)
                 results[event["id"]] = {
                     field: result[field]
                     for field in (
