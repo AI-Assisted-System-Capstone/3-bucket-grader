@@ -98,6 +98,10 @@ class AnalyzeRequest(BaseModel):
 class SearchRequest(BaseModel):
     query: str = Field(min_length=3, max_length=30000)
     top_n: int = Field(default=5, ge=1, le=10000)
+    location_name: str = Field(default="", max_length=200)
+    encounter_service: str = Field(default="", max_length=200)
+    date_from: Optional[date] = None
+    date_to: Optional[date] = None
 
 
 class FeedbackInput(BaseModel):
@@ -113,6 +117,7 @@ class EventRecord(EventInput):
     created_at: str
     ai: Optional[AIResult] = None
     analyst_decisions: List[dict] = Field(default_factory=list)
+    facts: Optional[dict] = None
     analysis_status: Optional[str] = None
     batch_tier: Optional[Literal["immediate", "secondary", "routine", "unscored"]] = None
 
@@ -142,6 +147,20 @@ class SimilarResult(BaseModel):
     similarity: float = Field(ge=-1, le=1)
     location_name: str
     event_date: date
+    encounter_service: str = ""
+    snippet: str = ""
+    reasons: List[str] = Field(default_factory=list)
+    shared_terms: List[str] = Field(default_factory=list)
+    grade: Optional[str] = None
+    harm_probability: Optional[float] = None
+    event_type_label: str = ""
+
+
+class FilterOptions(BaseModel):
+    locations: List[str]
+    services: List[str]
+    date_min: Optional[date] = None
+    date_max: Optional[date] = None
 
 
 class TrendResult(BaseModel):

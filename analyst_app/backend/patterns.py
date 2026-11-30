@@ -13,7 +13,7 @@ from .contracts import EventInput, normalized_text, now
 
 class VectorStore(Protocol):
     def replace(self, records: list, vectors: np.ndarray) -> None: ...
-    def search(self, vector: np.ndarray, top_n: int, before=None, exclude=None) -> list: ...
+    def search(self, vector: np.ndarray, top_n: int, before=None, exclude=None, after=None, where=None) -> list: ...
 
 
 class CosineStore:
@@ -28,7 +28,7 @@ class CosineStore:
             normalize(np.asarray(vectors, dtype=np.float32)) if len(vectors) else np.empty((0, 384))
         )
 
-    def search(self, vector, top_n, before=None, exclude=None, after=None):
+    def search(self, vector, top_n, before=None, exclude=None, after=None, where=None):
         if top_n < 1:
             raise ValueError("top_n must be positive")
         if not self.records:
@@ -41,6 +41,7 @@ class CosineStore:
             if r["id"] != exclude
             and (before is None or r["event_date"] < before)
             and (after is None or r["event_date"] >= after)
+            and (where is None or where(r))
         ]
         # Stable secondary key makes ties reproducible. Strictly earlier dates avoid
         # claiming same-day events are historical when only a date is available.
@@ -294,9 +295,9 @@ class PatternService:
         )
         return similar, themes, novelty
 
-    def search(self, query, top_n):
+    def search(self, query, top_n, where=None):
         # Queries use the same narrative-only form of the normalized intake representation.
-        return self.store.search(self.encoder.encode([query])[0], top_n)
+        return self.store.search(self.encoder.encode([query])[0], top_n, where=where)
 
     def rebuild(self, as_of=None):
         records = self.db.all("events")

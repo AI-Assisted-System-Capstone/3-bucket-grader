@@ -14,6 +14,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order
 from .config import Settings
+from .explain import contributing_factors, enrich_matches, medications
 from .contracts import (
     AIResult,
     BatchSummary,
@@ -24,6 +25,7 @@ from .contracts import (
     EventList,
     EventRecord,
     FeedbackInput,
+    FilterOptions,
     SearchRequest,
     SimilarResult,
     ThemeResult,
@@ -206,8 +208,13 @@ def create_app(settings=None, encoder=None):
     @app.get("/api/events/{key}", response_model=EventRecord)
     def get_event(key: str):
         decisions = [r for r in app.state.db.all("analyst_feedback") if r["event_id"] == key]
+        record = event(key)
         return dict(
-            **event(key),
+            **record,
+            facts=dict(
+                medications=medications(record),
+                contributing_factors=contributing_factors(record.get("event_comments")),
+            ),
             analyst_decisions=decisions,
             review_status="reviewed" if decisions else "unreviewed",
         )
@@ -239,13 +246,16 @@ def create_app(settings=None, encoder=None):
                 raise HTTPException(409, "Report embedding pending; queue analysis first")
             vector = stored["vector"]
             pattern.refresh()
-            return pattern.store.search(
+            matches = pattern.store.search(
                 vector,
                 top_n,
                 before=record["event_date"],
                 exclude=key,
                 after=pattern.lookback_start(record["event_date"]),
             )
+            ai = app.state.db.get("ai_results", key) or {}
+            own_type = (ai.get("event_type") or {}).get("event_type_label", "")
+            return enrich_matches(matches, record, app.state.db, own_type)
 
     @app.post("/api/search", response_model=List[SimilarResult])
     def search(data: SearchRequest):
@@ -253,7 +263,38 @@ def create_app(settings=None, encoder=None):
             pattern = app.state.services.pattern
             if not hasattr(pattern, "search"):
                 raise HTTPException(503, "Local embedding model unavailable")
-            return pattern.search(data.query, data.top_n)
+            location = data.location_name.strip().lower()
+            service = data.encounter_service.strip().lower()
+            start = data.date_from.isoformat() if data.date_from else None
+            end = data.date_to.isoformat() if data.date_to else None
+
+            def where(r):
+                return (
+                    (not location or str(r.get("location_name") or "").lower() == location)
+                    and (not service or str(r.get("encounter_service") or "").lower() == service)
+                    and (start is None or r["event_date"] >= start)
+                    and (end is None or r["event_date"] <= end)
+                )
+
+            filtered = location or service or start or end
+            matches = pattern.search(data.query, data.top_n, where=where if filtered else None)
+            return enrich_matches(matches, {"event_comments": data.query}, app.state.db)
+
+    @app.get("/api/filters", response_model=FilterOptions)
+    def filter_options():
+        records = app.state.db.all("events")
+
+        def distinct(field):
+            values = {str(r.get(field) or "").strip() for r in records}
+            return sorted(v for v in values if v and v.lower() not in {"none", "nan"})
+
+        dates = sorted(r["event_date"] for r in records if r.get("event_date"))
+        return dict(
+            locations=distinct("location_name"),
+            services=distinct("encounter_service"),
+            date_min=dates[0] if dates else None,
+            date_max=dates[-1] if dates else None,
+        )
 
     @app.post("/api/events/{key}/feedback", status_code=201)
     def feedback(key: str, data: FeedbackInput):
