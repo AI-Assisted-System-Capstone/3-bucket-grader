@@ -538,11 +538,17 @@ something from someone else, it says so.
       significant, but it is the safety-critical number). Worth adopting only
       if the team accepts that trade; October stays untouched for the final
       check.
-- [ ] **Look into grade G (permanent harm).** About 4 out of 5 grade G reports
-      get flagged for review but aren't labelled `serious`. Make
-      `rolling_evaluation.py` also save those reports to a CSV (gitignored,
-      like `rolling_serious_misses.csv`), read some, and write down what they
-      have in common.
+- [x] **Look into grade G (permanent harm).** Rolling Mar–Oct
+      (`python3 -m experiments.rolling_improved`): 68 of 69 grade G reports are
+      flagged for review, but only 13 are labelled `serious`; for 29 of the
+      other 55 the most likely grade is E. Reading them, most state the outcome
+      outright ("permanent nerve damage", "residual deficits") but describe a
+      routine kind of event (infiltrated IV, draw from an infusing line, clotted
+      specimen), and the model grades by the kind of event. A "permanent harm"
+      phrase rule was checked and rejected: it matches 1,667 reports, only 55
+      of them grade G, mostly because of negations ("no permanent damage").
+      With letter chunks and C=4, 22 of 69 are labelled serious. The report
+      list is in `severity_model/rolling_grade_g_not_serious.csv` (gitignored).
 - [ ] ~~**Run the rolling evaluation for DistilBERT.**~~ Dropped for time: it
       retrains once per month and needs several GPU hours.
 

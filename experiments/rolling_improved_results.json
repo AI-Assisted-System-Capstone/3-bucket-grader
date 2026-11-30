@@ -1,0 +1,362 @@
+{
+  "variant": "word + char_wb 3-5-grams, C=4 (experiments/improve_sensitivity.py)",
+  "comparison": {
+    "all_test_months": {
+      "flagged_by_triage_cutoff": {
+        "n_serious": 303,
+        "both": 294,
+        "only_a": 3,
+        "only_b": 0,
+        "neither": 6,
+        "mcnemar_exact_p": 0.25
+      },
+      "labelled_serious_by_bucket": {
+        "n_serious": 303,
+        "both": 151,
+        "only_a": 6,
+        "only_b": 32,
+        "neither": 114,
+        "mcnemar_exact_p": 2.4342560209333897e-05
+      },
+      "caught_at_5pct_false_alarms": {
+        "n_serious": 303,
+        "both": 267,
+        "only_a": 10,
+        "only_b": 10,
+        "neither": 16,
+        "mcnemar_exact_p": 1.0
+      }
+    },
+    "natural_rate_months": {
+      "flagged_by_triage_cutoff": {
+        "n_serious": 36,
+        "both": 34,
+        "only_a": 0,
+        "only_b": 0,
+        "neither": 2,
+        "mcnemar_exact_p": 1.0
+      },
+      "labelled_serious_by_bucket": {
+        "n_serious": 36,
+        "both": 24,
+        "only_a": 0,
+        "only_b": 2,
+        "neither": 10,
+        "mcnemar_exact_p": 0.5
+      },
+      "caught_at_5pct_false_alarms": {
+        "n_serious": 36,
+        "both": 32,
+        "only_a": 1,
+        "only_b": 1,
+        "neither": 2,
+        "mcnemar_exact_p": 1.0
+      }
+    },
+    "costs_a": {
+      "hurt_recall_at_cutoff": 0.9483191957273013,
+      "unharmed_flagged_at_cutoff": 0.14194221341399813,
+      "non_serious_labelled_serious": 22,
+      "serious_vs_unharmed_auroc": 0.9827328069302999
+    },
+    "costs_b": {
+      "hurt_recall_at_cutoff": 0.9492617027961043,
+      "unharmed_flagged_at_cutoff": 0.11373735266506728,
+      "non_serious_labelled_serious": 14,
+      "serious_vs_unharmed_auroc": 0.9848232304478212
+    }
+  },
+  "pooled_production": {
+    "serious": {
+      "flagged_by_triage_cutoff": {
+        "n": 303,
+        "count": 297,
+        "rate": 0.9801980198019802,
+        "wilson_95": [
+          0.9574781900145801,
+          0.9908938690543336
+        ]
+      },
+      "labelled_serious_by_bucket": {
+        "n": 303,
+        "count": 157,
+        "rate": 0.5181518151815182,
+        "wilson_95": [
+          0.4620149861126282,
+          0.5738341295222792
+        ]
+      },
+      "by_grade": {
+        "G": {
+          "flagged_by_triage_cutoff": {
+            "n": 69,
+            "count": 68,
+            "rate": 0.9855072463768116,
+            "wilson_95": [
+              0.9223669266494263,
+              0.9974371413556695
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 69,
+            "count": 13,
+            "rate": 0.18840579710144928,
+            "wilson_95": [
+              0.11354641477529213,
+              0.2961315714303925
+            ]
+          }
+        },
+        "H": {
+          "flagged_by_triage_cutoff": {
+            "n": 112,
+            "count": 109,
+            "rate": 0.9732142857142857,
+            "wilson_95": [
+              0.9241932640734014,
+              0.9908493458353014
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 112,
+            "count": 76,
+            "rate": 0.6785714285714286,
+            "wilson_95": [
+              0.5873956839410913,
+              0.7579034141376645
+            ]
+          }
+        },
+        "I": {
+          "flagged_by_triage_cutoff": {
+            "n": 122,
+            "count": 120,
+            "rate": 0.9836065573770492,
+            "wilson_95": [
+              0.9421938948674934,
+              0.9954928478312645
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 122,
+            "count": 68,
+            "rate": 0.5573770491803278,
+            "wilson_95": [
+              0.46882465015174307,
+              0.6424263193209909
+            ]
+          }
+        }
+      },
+      "mean_share_of_unharmed_outscored": 0.9827328069302999,
+      "caught_at_false_alarm_rate": {
+        "5%": {
+          "n": 303,
+          "count": 277,
+          "rate": 0.9141914191419142,
+          "wilson_95": [
+            0.8772408514834025,
+            0.9407707870949389
+          ]
+        },
+        "10%": {
+          "n": 303,
+          "count": 290,
+          "rate": 0.9570957095709571,
+          "wilson_95": [
+            0.9279879719355109,
+            0.9747579399617026
+          ]
+        },
+        "20%": {
+          "n": 303,
+          "count": 299,
+          "rate": 0.9867986798679867,
+          "wilson_95": [
+            0.9665534074468792,
+            0.9948546936710917
+          ]
+        }
+      }
+    },
+    "hurt_recall_at_cutoff": {
+      "n": 6366,
+      "count": 6037,
+      "rate": 0.9483191957273013,
+      "wilson_95": [
+        0.9426054203888826,
+        0.9534922156967619
+      ]
+    },
+    "unharmed_flagged_at_cutoff": {
+      "n": 47935,
+      "count": 6804,
+      "rate": 0.14194221341399813,
+      "wilson_95": [
+        0.13884666446979674,
+        0.14509514859228614
+      ]
+    }
+  },
+  "pooled_improved": {
+    "serious": {
+      "flagged_by_triage_cutoff": {
+        "n": 303,
+        "count": 294,
+        "rate": 0.9702970297029703,
+        "wilson_95": [
+          0.944521846579252,
+          0.9842961494160758
+        ]
+      },
+      "labelled_serious_by_bucket": {
+        "n": 303,
+        "count": 183,
+        "rate": 0.6039603960396039,
+        "wilson_95": [
+          0.5479200280405324,
+          0.6573976342321189
+        ]
+      },
+      "by_grade": {
+        "G": {
+          "flagged_by_triage_cutoff": {
+            "n": 69,
+            "count": 67,
+            "rate": 0.9710144927536232,
+            "wilson_95": [
+              0.9003322653873425,
+              0.992014964766855
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 69,
+            "count": 22,
+            "rate": 0.3188405797101449,
+            "wilson_95": [
+              0.2209460520472577,
+              0.4358434748165124
+            ]
+          }
+        },
+        "H": {
+          "flagged_by_triage_cutoff": {
+            "n": 112,
+            "count": 108,
+            "rate": 0.9642857142857143,
+            "wilson_95": [
+              0.9117520412990205,
+              0.9860256137057446
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 112,
+            "count": 77,
+            "rate": 0.6875,
+            "wilson_95": [
+              0.5966450103190315,
+              0.7659190426636622
+            ]
+          }
+        },
+        "I": {
+          "flagged_by_triage_cutoff": {
+            "n": 122,
+            "count": 119,
+            "rate": 0.9754098360655737,
+            "wilson_95": [
+              0.9301912152975784,
+              0.9916025317622172
+            ]
+          },
+          "labelled_serious_by_bucket": {
+            "n": 122,
+            "count": 84,
+            "rate": 0.6885245901639344,
+            "wilson_95": [
+              0.6016525423842098,
+              0.7638863573119161
+            ]
+          }
+        }
+      },
+      "mean_share_of_unharmed_outscored": 0.9848232304478212,
+      "caught_at_false_alarm_rate": {
+        "5%": {
+          "n": 303,
+          "count": 277,
+          "rate": 0.9141914191419142,
+          "wilson_95": [
+            0.8772408514834025,
+            0.9407707870949389
+          ]
+        },
+        "10%": {
+          "n": 303,
+          "count": 290,
+          "rate": 0.9570957095709571,
+          "wilson_95": [
+            0.9279879719355109,
+            0.9747579399617026
+          ]
+        },
+        "20%": {
+          "n": 303,
+          "count": 300,
+          "rate": 0.9900990099009901,
+          "wilson_95": [
+            0.9712988943887961,
+            0.9966272277537034
+          ]
+        }
+      }
+    },
+    "hurt_recall_at_cutoff": {
+      "n": 6366,
+      "count": 6043,
+      "rate": 0.9492617027961043,
+      "wilson_95": [
+        0.9435943982709931,
+        0.9543871151154624
+      ]
+    },
+    "unharmed_flagged_at_cutoff": {
+      "n": 47935,
+      "count": 5452,
+      "rate": 0.11373735266506728,
+      "wilson_95": [
+        0.11092599994583247,
+        0.11661061203604739
+      ]
+    }
+  },
+  "grade_g_production": {
+    "grade_g_reports": 69,
+    "flagged": 68,
+    "labelled_serious": 13,
+    "flagged_but_not_labelled_serious": 55,
+    "predicted_grade_when_not_serious": {
+      "5": 29,
+      "4": 5,
+      "0": 6,
+      "3": 3,
+      "6": 4,
+      "7": 4,
+      "2": 4
+    }
+  },
+  "grade_g_improved": {
+    "grade_g_reports": 69,
+    "flagged": 67,
+    "labelled_serious": 22,
+    "flagged_but_not_labelled_serious": 45,
+    "predicted_grade_when_not_serious": {
+      "5": 30,
+      "4": 5,
+      "3": 4,
+      "6": 1,
+      "7": 2,
+      "0": 3
+    }
+  }
+}
