@@ -45,6 +45,21 @@ _STOP = ENGLISH_STOP_WORDS | _EXTRA_STOP
 _WORD = re.compile(r"[a-z][a-z-]{3,}")
 
 
+# Safety net, not a model: reports that mention a death or cardiac arrest are
+# always reviewed first, whatever the severity model says. On the 80,000-report
+# synthetic set the death phrases match 296 reports, including 155 of the 167
+# grade I (death) reports.
+SAFETY_RULES = [
+    ("Mentions a death", r"\b(died|death|deceased|passed away|fatal(ity)?|pronounced dead|time of death)\b|\b(patient|pt) expired\b"),
+    ("Mentions cardiac arrest", r"\bno rosc\b|\bcardiac arrest\b|\bchest compressions\b"),
+]
+_SAFETY = [(label, re.compile(pattern, re.I)) for label, pattern in SAFETY_RULES]
+
+
+def safety_flags(text):
+    return [label for label, pattern in _SAFETY if pattern.search(text or "")]
+
+
 def medications(record):
     """Distinct medication names on the report, case-folded."""
     names = []

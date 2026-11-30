@@ -5,6 +5,8 @@ from io import BytesIO
 import re
 from zipfile import ZipFile
 
+from .explain import safety_flags
+
 from openpyxl import load_workbook
 from pydantic import ValidationError
 
@@ -174,8 +176,14 @@ def read_sheet(sheet):
     return reports
 
 
-def review_tier(analysis):
-    severity = (analysis or {}).get("severity")
+def review_tier(analysis, text=None):
+    """Review first / next / routine. `text` (the narrative) lets the
+    death/cardiac-arrest safety rule move a report up regardless of the model."""
+    analysis = analysis or {}
+    flags = analysis.get("safety_flags") if text is None else safety_flags(text)
+    if flags:
+        return "immediate"
+    severity = analysis.get("severity")
     if not severity:
         return "unscored"
     if severity["priority_flag"]:
@@ -189,6 +197,9 @@ TIERS = ("immediate", "secondary", "unscored", "routine")
 
 
 def review_order(record):
+    """One ranking for every list: tier, then safety-rule reports, then harm score."""
     analysis = record.get("ai") or {}
+    text = record.get("event_comments")
+    flags = analysis.get("safety_flags") if text is None else safety_flags(text)
     score = (analysis.get("severity") or {}).get("triage_score_raw", 0)
-    return (TIERS.index(review_tier(analysis)), -score)
+    return (TIERS.index(review_tier(analysis, text)), not flags, -score)

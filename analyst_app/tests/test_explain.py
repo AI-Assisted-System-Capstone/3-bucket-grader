@@ -1,7 +1,9 @@
 import unittest
 
+from backend.batches import review_order, review_tier
 from backend.explain import (
     contributing_factors,
+    safety_flags,
     enrich_matches,
     link_reasons,
     medications,
@@ -62,6 +64,19 @@ class ExplainTests(unittest.TestCase):
                                            location_name="OR"))
         self.assertEqual(reasons, ["Shared factors: Equipment or device, Barcode scanning"])
         self.assertEqual(terms, ["barcode", "failed", "scanner"])
+
+    def test_safety_rule_puts_deaths_first(self):
+        self.assertEqual(safety_flags("Code called, no ROSC. Death confirmed."),
+                         ["Mentions a death", "Mentions cardiac arrest"])
+        # expired medication is not a death
+        self.assertEqual(safety_flags("An expired vial was found in the med room."), [])
+        low = dict(severity=dict(priority_flag=False, grade="D", triage_score_raw=0.1))
+        high = dict(severity=dict(priority_flag=True, grade="E", triage_score_raw=0.99))
+        self.assertEqual(review_tier(low, "Patient died overnight."), "immediate")
+        self.assertEqual(review_tier(low, "Routine label fix."), "secondary")
+        death = dict(ai=low, event_comments="Patient died overnight.")
+        flagged = dict(ai=high, event_comments="Registration mismatch.")
+        self.assertEqual(sorted([flagged, death], key=review_order)[0], death)
 
     def test_search_names_a_listed_medication(self):
         reasons, _ = link_reasons({"event_comments": "insulin overdose"},

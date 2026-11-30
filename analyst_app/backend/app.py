@@ -14,7 +14,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
-from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order
+from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order, review_tier
 from .config import Settings
 from .explain import KEYWORD_BOOST, contributing_factors, enrich_matches, key_terms, medications, searchable
 from .insights import medication_table, theme_trends
@@ -195,10 +195,19 @@ def create_app(settings=None, encoder=None):
         snapshot["ai_results"] = list(saved["results"].values())
         rows = {record["id"]: record for record in event_rows(snapshot)}
         records = [rows[event_id] for event_id in saved["event_ids"]]
+        done = saved["status"] != "processing"
         for record in records:
-            record["batch_tier"] = (record["ai"] or {}).get("batch_tier")
+            # Recomputed so batches saved before a rule change rank like the worklist.
+            record["batch_tier"] = (
+                review_tier(record["ai"], record["event_comments"]) if done and record["ai"] else None
+            )
+        if done:
+            records.sort(key=review_order)
+        summary = app.state.services.batch_summary(saved)
+        if done:
+            summary["counts"] = dict(Counter(r["batch_tier"] for r in records if r["batch_tier"]))
         return dict(
-            batch=app.state.services.batch_summary(saved),
+            batch=summary,
             total=len(records),
             items=records[offset : offset + limit],
         )

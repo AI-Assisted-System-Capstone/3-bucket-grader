@@ -2,7 +2,9 @@
 
 from datetime import date, timedelta
 
+from .batches import review_order, review_tier
 from .contracts import now
+from .explain import safety_flags
 
 
 def event_rows(snapshot):
@@ -12,7 +14,9 @@ def event_rows(snapshot):
         [
             dict(
                 **r,
-                ai=ai.get(r["id"]),
+                ai=dict(ai[r["id"]], safety_flags=safety_flags(r.get("event_comments")))
+                if r["id"] in ai
+                else None,
                 review_status="reviewed" if r["id"] in reviewed else "unreviewed",
             )
             for r in snapshot["events"]
@@ -23,7 +27,8 @@ def event_rows(snapshot):
 
 
 def is_priority(record):
-    return bool(((record.get("ai") or {}).get("severity") or {}).get("priority_flag"))
+    """Review first: flagged by the model or by the death/cardiac-arrest rule."""
+    return review_tier(record.get("ai"), record.get("event_comments")) == "immediate"
 
 
 def matches_filter(record, selected):
@@ -49,8 +54,8 @@ def overview(snapshot, today=None):
     today = today or data_as_of(snapshot["events"])
     rows = event_rows(snapshot)
     waiting = [r for r in rows if matches_filter(r, "unreviewed")]
-    # Stable sort preserves newest-first order within priority and ordinary groups.
-    queue = sorted(waiting, key=lambda r: not is_priority(r))[:6]
+    # The same ranking as the worklist, so both pages agree on what comes first.
+    queue = sorted(waiting, key=review_order)[:6]
     trends = {r["theme_id"]: r for r in snapshot["trend_results"]}
     # Same "last complete week" weekly_trend reports for this as-of date.
     last_complete_end = today - timedelta(days=today.weekday() + 1)

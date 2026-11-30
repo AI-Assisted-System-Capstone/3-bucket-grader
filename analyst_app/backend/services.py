@@ -5,6 +5,7 @@ from typing import Protocol
 
 from .batches import review_order, review_tier
 from .dashboard import data_as_of
+from .explain import safety_flags
 from .contracts import AIResult, EventInput, now
 from .inference import (
     EventTypeService,
@@ -180,7 +181,8 @@ class Services:
                         "created_at",
                     )
                 }
-                results[event["id"]]["batch_tier"] = review_tier(result)
+                results[event["id"]]["safety_flags"] = safety_flags(event["event_comments"])
+                results[event["id"]]["batch_tier"] = review_tier(result, event["event_comments"])
             with self.lock:
                 self.refresh_summaries()
             batch.update(
@@ -289,6 +291,8 @@ class Services:
             if theme:
                 m["label"] = theme["name"]
         result["themes"] = themes
+        record = self.db.get("events", key) or {}
+        result["safety_flags"] = safety_flags(record.get("event_comments"))
         result["trend_context"] = [self.db.get("trend_results", m["theme_id"]) for m in themes]
         return AIResult(**result)
 
