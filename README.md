@@ -10,8 +10,9 @@ instead of reading every one. One model produces three outputs:
   plus a flag for priority review
 
 This repo covers the severity/triage requirement and also holds the team's
-analyst app (`analyst_app/`), which shows severity, event type, recurring
-themes, similar past reports and weekly trends to a reviewer. Event-type
+analyst app (`analyst_app/`), which ranks uploaded reports for review and
+shows severity, event type, similar past reports, recurring themes with
+weekly and monthly trends, and medications by department. Event-type
 classification itself lives in the separate `11-buckets` repo.
 
 New to the project? Start with [PROJECT_GUIDE.md](PROJECT_GUIDE.md): goal,
@@ -40,6 +41,37 @@ and its model is trained once: put the dataset CSV in `11-buckets/` as
 `LOCAL_ONLY_student_facing_candidate (1).csv`, then run
 `python src/prepare_data.py` and `python src/baseline.py` there (see its
 README). Without it the app still works and shows event type as unavailable.
+
+### What each page is for
+
+| Page | What a reviewer does there |
+|---|---|
+| **Overview** | Upload the day's MIDAS export (**Upload MIDAS export**), see how many reports to review first, how many are new kinds of events, and which themes are rising. |
+| **Review queue** | Work from the top. Each report shows its priority (**Review first / Review next / Routine**) and why, plus the AI's suggested grade in words (e.g. "E – Temporary harm, treated") and its chance of harm. Filter to reports not yet reviewed, reviewed, or new kinds of events, or to one uploaded file. |
+| **Report page** | Read the narrative; see the AI's grade, chance of harm and the words behind the score; medications and possible contributing factors found in the text; similar earlier reports with the reasons they matched; the themes it belongs to. Record your own grade and event type, then go to the next report. |
+| **Themes & trends** | Themes (groups of similar reports) with a week-by-week or month-by-month count table, filtered by location, service or AI-suggested harm. Spikes are boxed. Rising themes are listed first; any theme can be renamed. |
+| **Medications** | Medication counts per location or service, flagging a drug whose share in one department is at least 2x its share everywhere (3+ reports). |
+| **Search reports** | Describe an event in plain words; filter by location, service and dates. Reports containing the exact words typed (e.g. a drug name) are boosted. |
+
+Three parts are keyword rules, not AI, and the app labels them that way:
+contributing factors ("handoff", "pump", "mislabeled", ...), the reasons two
+reports matched, and a safety rule that always puts reports mentioning a death
+or cardiac arrest in **Review first** (on the 80,000-report set the death
+phrases catch 155 of the 167 grade I reports). All of these are in
+`analyst_app/backend/explain.py`.
+
+### Sponsor requirements in the app
+
+| Requirement | Where |
+|---|---|
+| PSRS grade A–I and harmed / not harmed, high sensitivity | Severity model (below); review queue and report page |
+| Why a report was flagged | "Why this score" words; priority reason on every row |
+| Similar cases and why they're linked | Report page and Search: snippet, AI grade, and reasons (same medication, event type, location, service, shared factors, shared words) |
+| Search with date, location and service filters | Search reports |
+| Themes over time, weekly and monthly, spikes, filter by department and severity | Themes & trends, and each theme's page |
+| Readable theme names a person can rename | Names use words distinctive to the theme; **Rename this theme** keeps the name across updates |
+| Medication patterns by department | Medications |
+| New kind of event | "New kind of event" tag, overview card and queue filter |
 
 ## Data
 
@@ -323,6 +355,28 @@ sponsor's code itself isn't in the repo.
 - **Some fields aren't modeled.** Level of Investigation isn't modeled because 98%
   of rows have one value, which leaves too few RCA cases.
 
+### In the analyst app
+
+- **Grade and chance of harm can disagree.** The letter grade is the model's
+  most likely grade; the chance of harm is the calibrated probability. When
+  they point different ways the report page says so. A report that says
+  "no ROSC. Death confirmed." can still get grade D, which is why the
+  death/cardiac-arrest safety rule exists.
+- **Keyword rules miss and over-match.** Contributing factors and link reasons
+  are phrase rules. They don't understand negation ("code blue was not
+  called"), and a factor is a hint to check, not a finding.
+- **"Unusual" medications point where to look.** A high share in one
+  department can come from how much that unit orders or reports, not from
+  over-prescribing.
+- **Novelty needs history.** A report is only judged once 200 earlier reports
+  from the past year exist, so the first weeks of data are never flagged; about
+  5% of judged reports are flagged by design.
+- **Similar-report quality isn't measured yet.** No labeled set exists (see
+  Rushil's task below).
+- **No logins, roles or hosting yet.** The app runs on one computer. Real
+  reports are PHI, so hosting needs a HIPAA-covered setup (see "Where to host"
+  below).
+
 ## Open tasks
 
 ### Code improvements
@@ -478,11 +532,22 @@ something from someone else, it says so.
       reports per file), scores every report and ranks them for review.
 - [x] **Show why a report was flagged.** The report page has a "Why this
       score" box: the words in that report that raised (and lowered) its harm
-      score most, with how many points each moved it.
+      score most, the strongest in bold (hover for points).
 - [ ] **Make a short demo walkthrough for the sponsor**: 5–6 screenshots of
       the main pages with one line each on what a reviewer would do there.
 - [ ] **Have someone outside the team try the app** for 10 minutes and write
       down where they got confused.
+
+### Done for the whole app (Nov 30)
+
+- [x] **Explain why similar reports matched**, with search filters (location,
+      service, dates) and exact-word boosting.
+- [x] **Themes over time by week or month**, filtered by location, service and
+      AI-suggested harm, with spikes marked; readable, renamable theme names.
+- [x] **Medications by department**, flagging unusually common drugs.
+- [x] **Usability pass** from three structured reviews (first-time analyst,
+      safety manager, UX heuristics): one priority vocabulary, grades in
+      words, plain labels, deaths reviewed first, narrow-screen layout.
 
 ### Everyone
 
