@@ -15,6 +15,7 @@ from starlette.concurrency import run_in_threadpool
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order
 from .config import Settings
 from .explain import contributing_factors, enrich_matches, medications
+from .insights import medication_table, theme_trends
 from .contracts import (
     AIResult,
     BatchSummary,
@@ -350,6 +351,33 @@ def create_app(settings=None, encoder=None):
         if value is None:
             raise HTTPException(404, "Trend not found")
         return value
+
+    @app.get("/api/theme-trends")
+    def theme_trend_table(
+        period: Literal["week", "month"] = "week",
+        location: str = Query("", max_length=200),
+        service: str = Query("", max_length=200),
+        severity: Literal["", "none", "some", "serious", "harm"] = "",
+        theme_id: str = Query("", max_length=100),
+    ):
+        if theme_id:
+            theme(theme_id)
+        return theme_trends(
+            app.state.db.snapshot("events", "ai_results", "themes", "event_themes"),
+            settings,
+            period,
+            location,
+            service,
+            severity,
+            theme_id,
+        )
+
+    @app.get("/api/medications")
+    def medications_by_department(
+        group: Literal["location", "service"] = "location",
+        severity: Literal["", "none", "some", "serious", "harm"] = "",
+    ):
+        return medication_table(app.state.db.snapshot("events", "ai_results"), group, severity)
 
     @app.get("/api/dashboard", response_model=DashboardResult)
     def dashboard():
