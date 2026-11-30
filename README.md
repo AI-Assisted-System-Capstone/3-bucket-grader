@@ -371,8 +371,10 @@ sponsor's code itself isn't in the repo.
 - **Novelty needs history.** A report is only judged once 200 earlier reports
   from the past year exist, so the first weeks of data are never flagged; about
   5% of judged reports are flagged by design.
-- **Similar-report quality isn't measured yet.** No labeled set exists (see
-  Rushil's task below).
+- **Similar reports are right about half the time.** Precision@5 is 0.44 on
+  a 20-report labelled set; matches for events described by circumstance
+  (staffing, missing supplies) are weakest. See
+  [analyst_app/evaluation/](analyst_app/evaluation/README.md).
 - **No logins, roles or hosting yet.** The app runs on one computer. Real
   reports are PHI, so hosting needs a HIPAA-covered setup (see "Where to host"
   below).
@@ -520,10 +522,12 @@ something from someone else, it says so.
       `src/prepare_data.py` then `src/baseline.py` in `11-buckets`).
 - [ ] **Switch the app's severity model to DistilBERT** if we adopt it, once
       Madhura's `predict.py` option exists.
-- [ ] **Check how good the "similar reports" are.** Pick 20 reports, look at
-      the 5 similar reports the app returns for each, and mark which ones are
-      really related. That gives us a simple score (how many of the 5 were
-      right) to report to the sponsor.
+- [x] **Check how good the "similar reports" are.** 20 October reports × 5
+      matches labelled: precision@5 **0.44**, top match related 50% of the time,
+      at least one related match for 15 of 20, and every "Very similar" (≥ 0.80)
+      match was related. Method, labels and next steps in
+      [analyst_app/evaluation/](analyst_app/evaluation/README.md). A second
+      labeler should confirm the labels.
 
 ### Ananya (app frontend, demo)
 
