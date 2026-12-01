@@ -22,6 +22,7 @@ import json
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -40,6 +41,16 @@ def gcloud(*args, capture=False, check=True, input=None):
     result = subprocess.run(cmd, check=check, text=True, input=input,
                             capture_output=capture)
     return result.stdout.strip() if capture else result
+
+
+def retry(*args, tries=12):
+    """IAM changes take a minute to propagate; a new service account can 400 at first."""
+    for attempt in range(tries):
+        if subprocess.run(["gcloud", *args, "--quiet"]).returncode == 0:
+            return
+        print("  not ready yet; retrying in 10 s", flush=True)
+        time.sleep(10)
+    sys.exit("gcloud kept failing: " + " ".join(args))
 
 
 def exists(*args):
@@ -80,9 +91,9 @@ def main():
 
     if not exists("iam", "service-accounts", "describe", account):
         gcloud("iam", "service-accounts", "create", f"{SERVICE}-run", "--display-name=MIDAS demo (Cloud Run)")
-    gcloud("storage", "buckets", "add-iam-policy-binding", bucket,
+    retry("storage", "buckets", "add-iam-policy-binding", bucket,
            f"--member=serviceAccount:{account}", "--role=roles/storage.objectViewer")
-    gcloud("secrets", "add-iam-policy-binding", SECRET,
+    retry("secrets", "add-iam-policy-binding", SECRET,
            f"--member=serviceAccount:{account}", "--role=roles/secretmanager.secretAccessor")
 
     if not exists("artifacts", "repositories", "describe", "midas", f"--location={args.region}"):
@@ -99,10 +110,12 @@ def main():
     deploy = [
         "run", "deploy", SERVICE, f"--image={image}", f"--region={args.region}",
         f"--service-account={account}", "--execution-environment=gen2",
-        "--cpu=2", "--memory=8Gi", "--min-instances=0", "--max-instances=1",
+        "--cpu=4", "--memory=16Gi", "--min-instances=0", "--max-instances=1",
         # Uploads are graded after the response is sent, so keep CPU on while
         # the instance is up; it still scales to zero when idle.
         "--no-cpu-throttling", "--cpu-boost", "--timeout=900", "--concurrency=20",
+        # Loading three models from the mounted bucket takes a minute or two.
+        "--startup-probe=tcpSocket.port=8080,periodSeconds=10,timeoutSeconds=5,failureThreshold=30",
         "--allow-unauthenticated",  # the app asks for the shared password itself
         f"--add-volume=name=bundle,type=cloud-storage,bucket={bucket[5:]},readonly=true",
         "--add-volume-mount=volume=bundle,mount-path=/bundle",
@@ -111,9 +124,13 @@ def main():
     gcloud(*deploy)
     url = gcloud("run", "services", "describe", SERVICE, f"--region={args.region}",
                  "--format=value(status.url)", capture=True)
-    host = url.split("://", 1)[-1]
+    # Cloud Run answers on two addresses; accept both (^;^ keeps the comma).
+    urls = json.loads(gcloud("run", "services", "describe", SERVICE, f"--region={args.region}",
+                             "--format=json(metadata.annotations,status.url)", capture=True))
+    extra = json.loads(urls.get("metadata", {}).get("annotations", {}).get("run.googleapis.com/urls", "[]"))
+    hosts = sorted({u.split("://", 1)[-1] for u in [url, *extra]})
     gcloud("run", "services", "update", SERVICE, f"--region={args.region}",
-           f"--update-env-vars=MIDAS_PUBLIC_HOST={host}")
+           f"--update-env-vars=^;^MIDAS_PUBLIC_HOST={','.join(hosts)}")
     print(json.dumps({"url": url, "bucket": bucket, "region": args.region}, indent=2))
     print(f"Share {url} and the password.")
 

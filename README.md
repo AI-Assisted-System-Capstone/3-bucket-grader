@@ -47,32 +47,35 @@ README). Without it the app still works and shows event type as unavailable.
 
 ### Online demo for the sponsor
 
-A password-protected copy runs as a Hugging Face Space, with the sponsor's
-synthetic dataset only. It is not a HIPAA-compliant host and must never hold
+A password-protected copy runs on Google Cloud Run, with the sponsor's
+synthetic dataset only. It is not a HIPAA-compliant setup and must never hold
 real reports; how the hospital would run it is in [DEPLOYMENT.md](DEPLOYMENT.md)
 and on the app's Guide page.
 
 ```bash
 cd analyst_app
 # 1. Grade Sept 1 – Oct 24 into a new workspace; keep Oct 25–31 as daily
-#    exports for the Guide page's practice upload (about 10 minutes)
+#    exports for the Guide page's practice upload (about 12 minutes)
 MIDAS_MAX_PATTERN_EVENTS=20000 .venv/bin/python bulk_load.py \
   --database local_state/hosted.sqlite3 --start 2024-09-01 \
   --holdback 2024-10-25 --end 2024-10-31 --tutorial-dir local_state/tutorial_exports
 cd ..
-# 2. Publish (needs `huggingface-cli login` with a write token)
-python3 space/deploy.py --database analyst_app/local_state/hosted.sqlite3 \
+# 2. Publish (needs `gcloud auth login` and a project with billing on)
+analyst_app/.venv/bin/python cloudrun/deploy.py --database analyst_app/local_state/hosted.sqlite3 \
   --tutorial-dir analyst_app/local_state/tutorial_exports --password '<shared password>'
+# Code-only redeploy later: add --skip-data
 ```
 
-`deploy.py` puts the graded database, the models and the tutorial exports in
-a **private** Hugging Face dataset and the app code in a Docker Space; the
-Space downloads the private data at startup with a token kept as a Space
-secret. Visitors open `https://<user>-midas-demo.hf.space` and type the shared
-password. On the free tier the Space sleeps after two days unused, decisions
-reset when it restarts, and uploads are graded on a shared CPU (a few minutes
-per 500 reports). `bulk_load.py` is also how a hospital would load its first
-batch of past reports.
+`cloudrun/deploy.py` puts the graded database, the models and the tutorial
+exports in a **private** Cloud Storage bucket, keeps the password in Secret
+Manager, builds the image with Cloud Build and runs one Cloud Run instance
+(4 CPUs, 16 GB) under a service account that can read only that bucket and that
+secret. It scales to zero when unused, so the first visit after a quiet spell
+takes about a minute to wake up, and reviewer decisions reset when it restarts.
+Visitors open the printed `https://midas-demo-….run.app` link and type the
+shared password. `bulk_load.py` is also how a hospital would load its first
+batch of past reports. (`space/deploy.py` does the same for a Hugging Face
+Docker Space, which now needs a paid account.)
 
 ### What each page is for
 

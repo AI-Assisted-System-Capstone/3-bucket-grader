@@ -84,9 +84,9 @@ def create_app(settings=None, encoder=None):
         "http://127.0.0.1:5173",
         "http://localhost:5173",
     }
-    if settings.public_host:
-        hosts.append(settings.public_host)
-        origins.add("https://" + settings.public_host)
+    for host in filter(None, (h.strip() for h in settings.public_host.split(","))):
+        hosts.append(host)
+        origins.add("https://" + host)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     def signed_in(request):
@@ -501,7 +501,9 @@ def create_app(settings=None, encoder=None):
         folder = Path(settings.tutorial_dir) if settings.tutorial_dir else None
         if not folder or not folder.is_dir():
             return {}
-        return {f.name: f for f in sorted(folder.glob("*.xlsx"))}
+        # A short "Quick demo" file, if present, is listed first.
+        files = sorted(folder.glob("*.xlsx"), key=lambda f: (not f.name.startswith("Quick"), f.name))
+        return {f.name: f for f in files}
 
     @app.get("/api/tutorial-exports")
     def tutorial_exports():

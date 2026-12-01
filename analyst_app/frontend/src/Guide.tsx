@@ -40,7 +40,8 @@ export function GuidePage() {
             <p>
               These MIDAS exports were held back from the workspace so you can
               upload one as if it had just arrived. Each is an ordinary Excel
-              file of up to 500 reports.
+              file of up to 500 reports. <b>Quick demo</b> has 20 reports and
+              is graded in under a minute; a full day takes about 10 minutes.
             </p>
             {samples.data?.length ? (
               <div className="row">
