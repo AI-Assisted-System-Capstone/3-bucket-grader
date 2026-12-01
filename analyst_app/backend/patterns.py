@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import re
 from collections import Counter
@@ -399,22 +400,30 @@ class PatternService:
         # Queries use the same narrative-only form of the normalized intake representation.
         return self.store.search(self.encoder.encode([query])[0], top_n, where=where)
 
-    def rebuild(self, as_of=None):
-        records = self.db.all("events")
-        if len(records) > self.settings.max_pattern_events:
-            raise ValueError(
-                "Pattern rebuild exceeds local MVP capacity; use a larger vector service"
+    def rebuild(self, as_of=None, lock=None):
+        """Regroup every report into themes.
+
+        `lock` (the services lock) is held only to read the reports at the
+        start and to save the result at the end; the slow clustering in
+        between runs without it, so grading and search keep working.
+        """
+        guard = lock or contextlib.nullcontext()
+        with guard:
+            records = self.db.all("events")
+            if len(records) > self.settings.max_pattern_events:
+                raise ValueError(
+                    "Pattern rebuild exceeds local MVP capacity; use a larger vector service"
+                )
+            vectors = np.array([self.embed(r) for r in records])
+            self.refresh()
+            self.db.put(
+                "pattern_state",
+                "novelty",
+                dict(threshold=self.novelty_cutoff(records, vectors), created_at=now()),
             )
-        vectors = np.array([self.embed(r) for r in records])
-        self.refresh()
-        self.db.put(
-            "pattern_state",
-            "novelty",
-            dict(threshold=self.novelty_cutoff(records, vectors), created_at=now()),
-        )
-        if len(records) < self.settings.minimum_cluster_size:
-            self.db.replace_patterns([], [], [])
-            return []
+            if len(records) < self.settings.minimum_cluster_size:
+                self.db.replace_patterns([], [], [])
+                return []
         method = self.settings.cluster_method
         if method == "hdbscan":
             try:
@@ -518,7 +527,22 @@ class PatternService:
                 ),
             )
             trends.append(weekly_trend(theme["theme_id"], dates, self.settings, as_of))
-        self.db.replace_patterns(themes, memberships, trends)
+        with guard:
+            self.db.replace_patterns(themes, memberships, trends)
+            # Reports graded while the clustering ran join the new themes too.
+            seen = {r["id"] for r in records}
+            for record in self.db.all("events"):
+                if record["id"] in seen:
+                    continue
+                stored = self.db.get("event_embeddings", record["id"])
+                if stored:
+                    found = memberships_for(
+                        np.asarray(stored["vector"]), themes, self.settings.membership_threshold
+                    )
+                    self.db.set_memberships(record["id"], found)
+            self.db.put(
+                "pattern_state", "regrouped", dict(report_count=len(records), created_at=now())
+            )
         self.backfill_novelty(records, vectors)
         return themes
 

@@ -263,7 +263,7 @@ describe("analyst UX regression checks", () => {
     open("/dashboard");
     await screen.findByText("Review queue is clear");
     expect(screen.getByText("Rising fast")).toBeTruthy();
-    expect(screen.getByText(/New reports arrived since themes were last updated/)).toBeTruthy();
+    expect(screen.getByText(/New reports arrived since the weekly counts were last updated/)).toBeTruthy();
     await userEvent.click(
       screen.getByRole("button", { name: "Recent reports" }),
     );
@@ -673,23 +673,12 @@ describe("analyst UX regression checks", () => {
     );
   });
 
-  it("keeps maintenance collapsed and removes the outdated queued notice on refresh", async () => {
+  it("regroups on request and removes the outdated notice on refresh", async () => {
     open("/trends");
-    await screen.findByText("Update themes after uploading reports");
-    const summary = screen.getByText("Update themes after uploading reports");
-    expect(summary.closest("details")?.open).toBe(false);
-    await userEvent.click(summary);
-    await userEvent.click(
-      screen.getByRole("button", { name: "Update themes" }),
-    );
-    await screen.findByText(
-      "Updating themes. This takes about a minute; then press Refresh.",
-    );
+    await userEvent.click(await screen.findByRole("button", { name: "Regroup now" }));
+    const notice = "Regrouping themes. This takes 5–10 minutes; the app keeps working meanwhile.";
+    await screen.findByText(notice);
     await userEvent.click(screen.getByRole("button", { name: "Refresh" }));
-    expect(
-      screen.queryByText(
-        "Updating themes. This takes about a minute; then press Refresh.",
-      ),
-    ).toBeNull();
+    expect(screen.queryByText(notice)).toBeNull();
   });
 });

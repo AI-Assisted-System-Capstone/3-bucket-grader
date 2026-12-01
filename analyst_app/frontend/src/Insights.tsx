@@ -307,6 +307,18 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
             ))}
           </select>
         </label>
+        <button
+          type="button"
+          className="secondary compact clear-filters"
+          disabled={!location && !service && !severity}
+          onClick={() => {
+            setLocation("");
+            setService("");
+            setSeverity("");
+          }}
+        >
+          Clear filters
+        </button>
       </div>
       <ErrorNote text={data.error || options.error} />
       {data.loading && <Loading text="Counting reports…" />}
@@ -323,22 +335,28 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
             <b className="spike-word">boxed number</b> is a spike: well above
             the {period}s just before it.
           </p>
-          {!themeId && (
-            <button
-              type="button"
-              className="secondary compact"
-              onClick={() =>
-                setOpen(anyOpen ? {} : Object.fromEntries(areas.map((a) => [a.area, true])))
-              }
-            >
-              {anyOpen ? "Close all areas" : "Open all areas"}
-            </button>
-          )}
           <div className="trend-table-wrap">
             <table className="trend-table">
               <thead>
                 <tr>
-                  <th scope="col">{themeId ? "" : "Area / theme"}</th>
+                  <th scope="col">
+                    {themeId ? (
+                      ""
+                    ) : (
+                      <span className="area-head">
+                        Area / theme
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() =>
+                            setOpen(anyOpen ? {} : Object.fromEntries(areas.map((a) => [a.area, true])))
+                          }
+                        >
+                          {anyOpen ? "Close all" : "Open all"}
+                        </button>
+                      </span>
+                    )}
+                  </th>
                   {d.periods.map((p) => (
                     <th scope="col" key={p}>
                       {label(p, period)}

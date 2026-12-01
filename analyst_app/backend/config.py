@@ -52,6 +52,9 @@ class Settings(BaseModel):
     minimum_cluster_size: int = Field(default=3, ge=2)
     cluster_method: Literal["hdbscan", "agglomerative"] = "agglomerative"
     minimum_event_count: int = Field(default=5, ge=1)  # fewer is never "rising"
+    # Regroup themes by itself once this many new reports have arrived since
+    # the last regroup (about a day's MIDAS export); 0 turns it off.
+    auto_regroup_after: int = Field(default=300, ge=0)
     minimum_percent_increase: float = Field(default=50, ge=0)
     z_score_threshold: float = Field(default=2, ge=0)
     baseline_weeks: int = Field(default=8, ge=2)

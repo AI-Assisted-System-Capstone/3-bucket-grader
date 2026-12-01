@@ -107,7 +107,8 @@ const STEPS: Step[] = [
       </>
     ),
     route: "/worklist",
-    target: "[data-tour=batch]",
+    // The upload's progress panel, or the queue itself if the upload was skipped.
+    target: "[data-tour=batch], [data-tour=queue-list]",
   },
   {
     title: "Open the top report",
@@ -270,15 +271,25 @@ function TourStep({
       return () => window.clearTimeout(t);
     }
     let frame = 0,
-      scrolled = false,
+      current: Element | null = null,
       still = 0,
       last = "";
+    // Never leave the user waiting: if the part has not appeared after two
+    // seconds, show the note in the middle; it moves once the part appears.
+    const fallback = window.setTimeout(() => {
+      if (!current) {
+        setBox(null);
+        setReady(true);
+      }
+    }, 2000);
     const follow = () => {
       const el = document.querySelector(step.target!);
       if (el) {
-        if (!scrolled) {
+        if (el !== current) {
+          // A new part (or a different one, e.g. the upload's progress panel
+          // replacing the list): bring it into view.
           el.scrollIntoView({ block: "center", behavior: "smooth" });
-          scrolled = true;
+          current = el;
         }
         const r = el.getBoundingClientRect();
         const key = [r.top, r.left, r.width, r.height].map(Math.round).join();
@@ -293,7 +304,10 @@ function TourStep({
       frame = requestAnimationFrame(follow);
     };
     frame = requestAnimationFrame(follow);
-    return () => cancelAnimationFrame(frame);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(fallback);
+    };
   }, [index, step.target]);
 
   // Steps that finish when the user does something.
@@ -374,7 +388,22 @@ function TourStep({
                 Back
               </button>
             )}
-            <button type="button" className="compact" onClick={onNext}>
+            <button
+              type="button"
+              className="compact"
+              onClick={() => {
+                // Skipping "open a report" opens the top one, so the steps
+                // about the report page still have a report to point at.
+                if (step.waitPath && !step.waitPath.test(location.pathname)) {
+                  const link = document.querySelector(
+                    `${step.target} a[href^="/events/"], [data-tour=queue-list] a[href^="/events/"]`,
+                  );
+                  const href = link?.getAttribute("href");
+                  if (href) return navigate(href);
+                }
+                onNext();
+              }}
+            >
               {index === STEPS.length - 1 ? "Finish" : waiting ? "Skip this step" : "Next"}
             </button>
           </span>

@@ -221,6 +221,7 @@ class Services:
                 counts=dict(Counter(result["batch_tier"] for result in results.values())),
             )
             self.db.put("import_batches", key, batch)
+            self.maybe_regroup()
         except Exception:
             # Keep what finished so analysts still see it, and give the rest a
             # visible failed result instead of leaving them pending forever.
@@ -323,18 +324,35 @@ class Services:
         return AIResult(**result)
 
     def rebuild(self):
-        with self.lock:
-            self.rebuild_status = {"status": "running", "created_at": now()}
-            try:
-                themes = self.pattern.rebuild()
-                self.rebuild_status = {
-                    "status": "complete",
-                    "theme_count": len(themes),
-                    "created_at": now(),
-                }
-            except Exception as exc:
-                self.rebuild_status = {
-                    "status": "failed",
-                    "error": type(exc).__name__ + ": pattern rebuild unavailable",
-                    "created_at": now(),
-                }
+        self.rebuild_status = {"status": "running", "created_at": now()}
+        try:
+            themes = self.pattern.rebuild(lock=self.lock)
+            with self.lock:
+                self.refresh_summaries()
+            self.rebuild_status = {
+                "status": "complete",
+                "theme_count": len(themes),
+                "created_at": now(),
+            }
+        except Exception as exc:
+            self.rebuild_status = {
+                "status": "failed",
+                "error": type(exc).__name__ + ": pattern rebuild unavailable",
+                "created_at": now(),
+            }
+
+    def maybe_regroup(self):
+        """Regroup themes in the background once about a day's worth of new
+        reports has arrived; smaller uploads only join existing themes."""
+        if self.settings.auto_regroup_after <= 0:
+            return False
+        if self.rebuild_status.get("status") in ("queued", "running"):
+            return False
+        last = (self.db.get("pattern_state", "regrouped") or {}).get("report_count")
+        if last is None:  # workspaces grouped before this was recorded
+            last = len({m["event_id"] for m in self.db.all("event_themes")})
+        if len(self.db.all("events")) - last < self.settings.auto_regroup_after:
+            return False
+        self.rebuild_status = {"status": "queued", "created_at": now()}
+        threading.Thread(target=self.rebuild, daemon=True).start()
+        return True

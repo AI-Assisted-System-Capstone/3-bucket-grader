@@ -1713,7 +1713,7 @@ function Trends() {
     setNotice("");
     try {
       await api("/patterns/rebuild", {});
-      setNotice("Updating themes. This takes about a minute; then press Refresh.");
+      setNotice("Regrouping themes. This takes 5–10 minutes; the app keeps working meanwhile.");
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -1744,10 +1744,12 @@ function Trends() {
       <ErrorNote text={error || patterns.error || health.error} />
       {health.data && health.data.rebuild.status !== "idle" && (
         <p className="muted">
-          Theme update:{" "}
-          {{ queued: "waiting to start", running: "in progress", complete: "done", failed: "failed" }[
-            health.data.rebuild.status
-          ] || health.data.rebuild.status}
+          {{
+            queued: "Regrouping themes shortly. The app keeps working meanwhile.",
+            running: "Regrouping themes (about 5–10 minutes). The app keeps working meanwhile.",
+            complete: "Themes were just regrouped.",
+            failed: "Regrouping themes failed.",
+          }[health.data.rebuild.status] || health.data.rebuild.status}
         </p>
       )}
       <ErrorNote text={health.data?.rebuild.error || ""} />
@@ -1770,16 +1772,19 @@ function Trends() {
         </section>
       )}
       {patterns.data?.length === 0 && (
-        <Empty text="No themes yet. Upload reports, then choose Update themes below." />
+        <Empty text="No themes yet. Themes appear once enough reports have been uploaded." />
       )}
-      <details className="panel maintenance">
-        <summary>Update themes after uploading reports</summary>
-        <p>
-          Regroups all reports into themes so new uploads are included. Theme
-          names you chose are kept; some themes may merge or split.
-        </p>
+      <div className="footnote">
+        New reports join existing themes as soon as they are graded. Themes are
+        fully regrouped automatically once about a day's worth of new reports
+        has arrived
+        {health.data?.regrouped_at
+          ? ` (last regrouped ${new Date(health.data.regrouped_at).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })})`
+          : ""}
+        .{" "}
         <button
-          className="secondary"
+          type="button"
+          className="link-button"
           disabled={
             busy ||
             health.loading ||
@@ -1787,11 +1792,9 @@ function Trends() {
           }
           onClick={rebuild}
         >
-          <Layers3 size={16} />
-          {busy ? "Starting…" : "Update themes"}
+          Regroup now
         </button>
-      </details>
-      <div className="footnote">
+        <br />
         "Rising" compares the last full week with the 8 weeks before it. A rise
         in reports can mean more events or more reporting.
       </div>

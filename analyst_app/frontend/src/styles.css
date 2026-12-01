@@ -2713,3 +2713,22 @@ input.is-set {
   display: inline-flex;
   margin-right: 18px;
 }
+.filter-row .clear-filters {
+  align-self: flex-end;
+  min-height: 40px;
+}
+.filter-row .clear-filters:disabled {
+  background: #fff;
+  color: #9aa7b3;
+  border-color: var(--line);
+}
+.area-head {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.area-head .link-button {
+  font-size: 12px;
+  min-height: 0;
+  padding: 0;
+}

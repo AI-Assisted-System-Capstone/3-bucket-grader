@@ -433,8 +433,8 @@ export function Dashboard() {
             </p>
             {stalePatterns && (
               <div className="stale-note">
-                New reports arrived since themes were last updated. Open Themes
-                & trends and choose "Update themes".
+                New reports arrived since the weekly counts were last updated;
+                they update automatically after the next upload finishes.
               </div>
             )}
             {!data ? (

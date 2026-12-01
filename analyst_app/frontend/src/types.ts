@@ -196,6 +196,7 @@ export type Health = {
   models: Record<string, string>;
   errors: Record<string, string>;
   rebuild: { status: string; error?: string };
+  regrouped_at?: string | null;
   demo_notice?: string;
 };
 

@@ -173,6 +173,7 @@ def create_app(settings=None, encoder=None):
             },
             errors=s.startup_errors,
             rebuild=s.rebuild_status,
+            regrouped_at=(app.state.db.get("pattern_state", "regrouped") or {}).get("created_at"),
             demo_notice=settings.demo_notice,
         )
 
