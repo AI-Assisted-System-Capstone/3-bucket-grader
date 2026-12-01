@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
-import { ChevronDown, ChevronRight, X } from "lucide-react";
+import { ArrowRight, ChevronDown, ChevronRight, X } from "lucide-react";
 import type { CellReport, FilterOptions, MedicationTable, ThemeTrends } from "./types";
 import { gradeText } from "./labels";
 import { ErrorNote, Heading, Loading, Tag, useLoad } from "./main";
@@ -111,15 +111,20 @@ export function ReportsPopup({
           <ol className="popup-list">
             {data.data.items.map((r) => (
               <li key={r.id}>
-                <div className="popup-row">
-                  <Link to={"/events/" + r.id}>{r.event_id}</Link>
-                  <span className="muted">
-                    {r.event_date} · {r.location_name}
-                  </span>
-                  {r.priority && <Tag kind="watch">Review first</Tag>}
-                  <span className="popup-grade">{gradeText(r.grade)}</span>
-                </div>
-                <p>{r.snippet}</p>
+                <Link className="popup-card" to={"/events/" + r.id}>
+                  <div className="popup-row">
+                    <span className="popup-id">{r.event_id}</span>
+                    {r.priority && <Tag kind="watch">Review first</Tag>}
+                    <span className="popup-open">
+                      Open report <ArrowRight size={14} />
+                    </span>
+                  </div>
+                  <div className="popup-meta">
+                    {r.event_date} · {r.location_name} · AI grade{" "}
+                    {gradeText(r.grade)}
+                  </div>
+                  <p>{r.snippet}</p>
+                </Link>
               </li>
             ))}
           </ol>
