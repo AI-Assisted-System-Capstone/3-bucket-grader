@@ -88,6 +88,15 @@ class Database:
             rows = db.execute(f"SELECT payload FROM {table} ORDER BY rowid").fetchall()
         return [json.loads(row[0]) for row in rows]
 
+    def since(self, table, rowid):
+        """Rows added (or updated in place) after `rowid`, oldest first, with their rowid."""
+        assert table in TABLES
+        with self.connect() as db:
+            rows = db.execute(
+                f"SELECT rowid, payload FROM {table} WHERE rowid > ? ORDER BY rowid", (rowid,)
+            ).fetchall()
+        return [(row[0], json.loads(row[1])) for row in rows]
+
     def snapshot(self, *tables):
         """Read related collections from one SQLite snapshot, even during a rebuild."""
         assert all(table in TABLES for table in tables)

@@ -173,6 +173,7 @@ export type Health = {
   models: Record<string, string>;
   errors: Record<string, string>;
   rebuild: { status: string; error?: string };
+  demo_notice?: string;
 };
 
 export type DashboardData = {

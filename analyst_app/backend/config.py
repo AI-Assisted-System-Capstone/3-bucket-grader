@@ -20,6 +20,16 @@ class Settings(BaseModel):
     embedding_backend: Literal["minilm", "lexical"] = "minilm"
     severity_repo: str = str(SEVERITY_REPO)
     severity_artifacts: str = str(SEVERITY_REPO / "severity_model")
+    # Hosting a demo: the public host name (e.g. "me-midas.hf.space") is added to
+    # the allowed hosts and origins; a password puts the whole site behind a
+    # browser sign-in prompt. Leave both empty for the local, offline app.
+    public_host: str = ""
+    access_password: str = ""
+    # Shown on every page when set, e.g. that the data is synthetic.
+    demo_notice: str = ""
+    # Folder of sample MIDAS exports (.xlsx) the Guide page offers for download,
+    # held back from the workspace so a visitor can practise an upload.
+    tutorial_dir: str = ""
     # The adopted model. "auto" uses DistilBERT when its folder exists (it is
     # trained on a GPU and not in git) and the word-counting model otherwise.
     severity_model: Literal["auto", "distilbert", "tfidf"] = "auto"

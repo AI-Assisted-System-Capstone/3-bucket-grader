@@ -1,3 +1,5 @@
+import base64
+import hmac
 import os
 import re
 from collections import Counter
@@ -58,19 +60,40 @@ def create_app(settings=None, encoder=None):
         yield
 
     app = FastAPI(title="MIDAS local analyst MVP", lifespan=lifespan, docs_url=None, redoc_url=None)
-    app.add_middleware(
-        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
-    )
+    hosts = ["localhost", "127.0.0.1", "testserver"]
+    origins = {
+        "http://127.0.0.1:8000",
+        "http://localhost:8000",
+        "http://127.0.0.1:5173",
+        "http://localhost:5173",
+    }
+    if settings.public_host:
+        hosts.append(settings.public_host)
+        origins.add("https://" + settings.public_host)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
+
+    def signed_in(request):
+        if not settings.access_password:
+            return True
+        header = request.headers.get("authorization", "")
+        if not header.lower().startswith("basic "):
+            return False
+        try:
+            _, _, password = base64.b64decode(header[6:]).decode("utf-8").partition(":")
+        except (ValueError, UnicodeDecodeError):
+            return False
+        return hmac.compare_digest(password, settings.access_password)
 
     @app.middleware("http")
     async def local_boundary(request: Request, call_next):
+        if not signed_in(request):
+            return JSONResponse(
+                {"detail": "Sign in to view this demo"},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="MIDAS demo", charset="UTF-8"'},
+            )
         origin = request.headers.get("origin")
-        if origin and origin not in (
-            "http://127.0.0.1:8000",
-            "http://localhost:8000",
-            "http://127.0.0.1:5173",
-            "http://localhost:5173",
-        ):
+        if origin and origin not in origins:
             return JSONResponse({"detail": "Cross-origin access disabled"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"
@@ -127,6 +150,7 @@ def create_app(settings=None, encoder=None):
             },
             errors=s.startup_errors,
             rebuild=s.rebuild_status,
+            demo_notice=settings.demo_notice,
         )
 
     @app.post("/api/events", status_code=201, response_model=EventRecord)
@@ -454,6 +478,27 @@ def create_app(settings=None, encoder=None):
         severity: Literal["", "none", "some", "serious", "harm"] = "",
     ):
         return medication_table(app.state.db.snapshot("events", "ai_results"), group, severity)
+
+    def tutorial_files():
+        folder = Path(settings.tutorial_dir) if settings.tutorial_dir else None
+        if not folder or not folder.is_dir():
+            return {}
+        return {f.name: f for f in sorted(folder.glob("*.xlsx"))}
+
+    @app.get("/api/tutorial-exports")
+    def tutorial_exports():
+        return [dict(name=name, size=path.stat().st_size) for name, path in tutorial_files().items()]
+
+    @app.get("/api/tutorial-exports/{name}")
+    def tutorial_export(name: str):
+        path = tutorial_files().get(name)
+        if path is None:
+            raise HTTPException(404, "Sample export not found")
+        return FileResponse(
+            path,
+            filename=name,
+            media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
 
     @app.get("/api/dashboard", response_model=DashboardResult)
     def dashboard():

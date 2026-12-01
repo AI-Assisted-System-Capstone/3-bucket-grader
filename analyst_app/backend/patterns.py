@@ -29,6 +29,14 @@ class CosineStore:
             normalize(np.asarray(vectors, dtype=np.float32)) if len(vectors) else np.empty((0, 384))
         )
 
+    def extend(self, records, vectors):
+        """Add reports without re-normalising the ones already held."""
+        if not len(records):
+            return
+        added = normalize(np.asarray(vectors, dtype=np.float32))
+        self.records = self.records + list(records)
+        self.vectors = added if not len(self.vectors) else np.vstack([self.vectors, added])
+
     def search(self, vector, top_n, before=None, exclude=None, after=None, where=None):
         if top_n < 1:
             raise ValueError("top_n must be positive")
@@ -262,13 +270,35 @@ class PatternService:
         self.refresh()
 
     def refresh(self):
-        records = {r["id"]: r for r in self.db.all("events")}
-        stored = [
-            e
-            for e in self.db.all("event_embeddings")
-            if e["model_version"] == self.version and e["event_id"] in records
+        """Bring the in-memory search store up to date with stored embeddings.
+
+        The first call loads everything; later calls read only embeddings
+        written since, so grading a report no longer re-reads every report
+        (which made large uploads slow down as the workspace grew).
+        """
+        if getattr(self, "_seen_rowid", None) is None or not hasattr(self.store, "extend"):
+            records = {r["id"]: r for r in self.db.all("events")}
+            rows = self.db.since("event_embeddings", 0)
+            stored = [
+                e for _, e in rows if e["model_version"] == self.version and e["event_id"] in records
+            ]
+            self.store.replace(
+                [records[e["event_id"]] for e in stored], [e["vector"] for e in stored]
+            )
+            self._held = {e["event_id"] for e in stored}
+            self._seen_rowid = rows[-1][0] if rows else 0
+            return
+        rows = self.db.since("event_embeddings", self._seen_rowid)
+        if not rows:
+            return
+        self._seen_rowid = rows[-1][0]
+        fresh = [
+            e for _, e in rows if e["model_version"] == self.version and e["event_id"] not in self._held
         ]
-        self.store.replace([records[e["event_id"]] for e in stored], [e["vector"] for e in stored])
+        records = [self.db.get("events", e["event_id"]) for e in fresh]
+        pairs = [(r, e) for r, e in zip(records, fresh) if r]
+        self.store.extend([r for r, _ in pairs], [e["vector"] for _, e in pairs])
+        self._held.update(r["id"] for r, _ in pairs)
 
     def embed(self, record):
         old = self.db.get("event_embeddings", record["id"])

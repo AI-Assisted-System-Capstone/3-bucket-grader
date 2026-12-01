@@ -15,6 +15,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   BarChart3,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   ClipboardList,
@@ -53,6 +54,7 @@ import {
   gradeText,
 } from "./labels";
 import { MedicationsPage, ThemeTrendsPanel } from "./Insights";
+import { GuidePage } from "./Guide";
 import "./styles.css";
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -2042,6 +2044,7 @@ export function App() {
             [BarChart3, "Themes & trends", "/trends"],
             [Pill, "Medications", "/medications"],
             [Search, "Search reports", "/search"],
+            [BookOpen, "Guide", "/guide"],
           ].map(([Icon, label, to]) => {
             const I = Icon as typeof Search;
             return (
@@ -2104,6 +2107,12 @@ export function App() {
             <RefreshCw size={14} />
           </button>
         </div>
+        {health.data?.demo_notice && (
+          <div className="mode-banner demo-notice" role="note">
+            {health.data.demo_notice}{" "}
+            <Link to="/guide">How to use it</Link>
+          </div>
+        )}
         {health.data?.models.pattern.startsWith("LEXICAL") && (
           <div className="mode-banner">
             Text-matching model not installed: similar reports use simple word matching.
@@ -2119,6 +2128,7 @@ export function App() {
             <Route path="/trends/:id" element={<TrendDetail />} />
             <Route path="/search" element={<SearchPage />} />
             <Route path="/medications" element={<MedicationsPage />} />
+            <Route path="/guide" element={<GuidePage />} />
             <Route path="*" element={<Empty text="Page not found" />} />
           </Routes>
         </main>
