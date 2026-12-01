@@ -2083,40 +2083,29 @@ export function App() {
         </div>
       </aside>
       <div className="main">
-        <div
-          className={
-            "mode-banner " +
-            (health.error
-              ? "connection-error"
-              : health.data?.fixture_mode
-                ? "fixture"
-                : "")
-          }
-        >
-          <ShieldCheck size={16} />
-          {health.error
-            ? "Backend unavailable. Start the local API."
-            : health.loading
-              ? "Checking local model status…"
+        {/* Shown only when something needs attention. */}
+        {(health.error ||
+          health.data?.fixture_mode ||
+          Object.keys(health.data?.errors || {}).length > 0) && (
+          <div
+            className={
+              "mode-banner " +
+              (health.error ? "connection-error" : health.data?.fixture_mode ? "fixture" : "")
+            }
+          >
+            <ShieldCheck size={16} />
+            {health.error
+              ? "Backend unavailable. Start the local API."
               : health.data?.fixture_mode
                 ? "Sample mode: grades and event types are made-up examples, not AI predictions."
-                : Object.keys(health.data?.errors || {}).length
-                  ? "Some local models are unavailable. Reports can still be saved and reviewed."
-                  : health.data?.demo_notice
-                    ? "AI suggestions are a starting point. You make the final call."
-                    : "AI suggestions are a starting point. You make the final call. Reports stay on this computer."}
-          <button
-            className="icon-button"
-            onClick={() => setTick(tick + 1)}
-            aria-label="Refresh model status"
-          >
-            <RefreshCw size={14} />
-          </button>
-        </div>
-        {health.data?.demo_notice && (
-          <div className="mode-banner demo-notice" role="note">
-            {health.data.demo_notice}{" "}
-            <Link to="/guide">How to use it</Link>
+                : "Some local models are unavailable. Reports can still be saved and reviewed."}
+            <button
+              className="icon-button"
+              onClick={() => setTick(tick + 1)}
+              aria-label="Refresh model status"
+            >
+              <RefreshCw size={14} />
+            </button>
           </div>
         )}
         {health.data?.models.pattern.startsWith("LEXICAL") && (

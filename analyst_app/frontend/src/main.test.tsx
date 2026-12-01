@@ -183,7 +183,6 @@ describe("analyst UX regression checks", () => {
     open("/worklist");
     expect(screen.getByText("Loading reports…")).toBeTruthy();
     expect(screen.queryByText(/No reports yet/)).toBeNull();
-    expect(screen.getByText("Checking local model status…")).toBeTruthy();
   });
 
   it("keeps the last dashboard snapshot visible when refresh fails and recovers", async () => {
