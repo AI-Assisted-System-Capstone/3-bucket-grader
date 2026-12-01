@@ -62,5 +62,18 @@ class TutorialExportTests(unittest.TestCase):
                 self.assertEqual(c.get("/api/tutorial-exports/..%2Fdb").status_code, 404)
 
 
+class SnapshotCacheTests(unittest.TestCase):
+    def test_cache_refreshes_after_a_write(self):
+        from backend.storage import Database
+        with tempfile.TemporaryDirectory() as folder:
+            db = Database(str(Path(folder) / "db"))
+            self.assertEqual(db.snapshot("themes")["themes"], [])
+            db.put("themes", "t1", {"theme_id": "t1"})
+            self.assertEqual(db.snapshot("themes")["themes"], [{"theme_id": "t1"}])
+            first = db.snapshot("themes")
+            first["themes"].append("caller's own list")
+            self.assertEqual(len(db.snapshot("themes")["themes"]), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

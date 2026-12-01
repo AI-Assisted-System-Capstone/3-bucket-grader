@@ -74,6 +74,9 @@ class Database:
             with db:
                 yield db
         finally:
+            if db.total_changes:
+                # Any write from this process invalidates cached snapshots.
+                self.generation = getattr(self, "generation", 0) + 1
             db.close()
 
     def get(self, table, key):
@@ -98,8 +101,23 @@ class Database:
         return [(row[0], json.loads(row[1])) for row in rows]
 
     def snapshot(self, *tables):
-        """Read related collections from one SQLite snapshot, even during a rebuild."""
+        """Read related collections from one SQLite snapshot, even during a rebuild.
+
+        Parsed results are reused until this process writes again, so list
+        pages do not re-decode every report on each request. Callers get new
+        lists; treat the row dicts as read-only.
+        """
         assert all(table in TABLES for table in tables)
+        generation = getattr(self, "generation", 0)
+        cache = self.__dict__.setdefault("_snapshot_cache", {})
+        hit = cache.get(tables)
+        if hit and hit[0] == generation:
+            return {table: list(rows) for table, rows in hit[1].items()}
+        fresh = self._read_snapshot(tables)
+        cache[tables] = (generation, fresh)
+        return {table: list(rows) for table, rows in fresh.items()}
+
+    def _read_snapshot(self, tables):
         with self.connect() as db:
             db.execute("BEGIN")
             return {

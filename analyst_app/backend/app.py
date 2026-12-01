@@ -4,6 +4,7 @@ import os
 import re
 from collections import Counter
 import sqlite3
+import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import List, Literal
@@ -57,6 +58,22 @@ def create_app(settings=None, encoder=None):
     async def lifespan(app):
         app.state.db = Database(settings.database)
         app.state.services = Services(settings, app.state.db, encoder)
+
+        def warm():
+            # Decode the large tables once at startup so the first page view is fast.
+            for tables in (
+                ("events", "ai_results", "analyst_feedback"),
+                ("events", "ai_results", "analyst_feedback", "themes", "trend_results"),
+                ("events", "ai_results", "themes", "event_themes"),
+                ("events", "ai_results"),
+            ):
+                try:
+                    app.state.db.snapshot(*tables)
+                except Exception:
+                    return  # only an optimisation (e.g. database gone at shutdown)
+
+        if settings.warm_cache:
+            threading.Thread(target=warm, daemon=True).start()
         yield
 
     app = FastAPI(title="MIDAS local analyst MVP", lifespan=lifespan, docs_url=None, redoc_url=None)

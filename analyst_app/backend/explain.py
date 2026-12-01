@@ -6,6 +6,7 @@ app labels it that way. The rules only read fields an analyst has at intake
 """
 
 import re
+from functools import lru_cache
 
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS
 
@@ -56,8 +57,14 @@ SAFETY_RULES = [
 _SAFETY = [(label, re.compile(pattern, re.I)) for label, pattern in SAFETY_RULES]
 
 
+@lru_cache(maxsize=100_000)
+def _safety(text):
+    return tuple(label for label, pattern in _SAFETY if pattern.search(text))
+
+
 def safety_flags(text):
-    return [label for label, pattern in _SAFETY if pattern.search(text or "")]
+    # Cached: every list view ranks every report, so this runs often.
+    return list(_safety(text or ""))
 
 
 def medications(record):

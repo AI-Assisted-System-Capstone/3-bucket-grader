@@ -20,7 +20,7 @@ export MIDAS_DATABASE=/home/user/state/hosted.sqlite3 \
   MIDAS_EVENT_TYPE_ARTIFACTS="$BUNDLE/event_type/outputs/baseline" \
   MIDAS_TUTORIAL_DIR="$BUNDLE/tutorial_exports" \
   MIDAS_PUBLIC_HOST="${SPACE_HOST:-}" \
-  MIDAS_MAX_PATTERN_EVENTS=20000 \
+  MIDAS_MAX_PATTERN_EVENTS=20000 MIDAS_WARM_CACHE=1 \
   MIDAS_DEMO_NOTICE="${MIDAS_DEMO_NOTICE:-Demo with the sponsor's synthetic dataset. Not a HIPAA-compliant host: never enter real patient reports here.}" \
   PYTHONPATH=/home/user/app/analyst_app HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 cd analyst_app

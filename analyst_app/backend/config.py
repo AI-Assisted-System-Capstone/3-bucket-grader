@@ -30,6 +30,8 @@ class Settings(BaseModel):
     # Folder of sample MIDAS exports (.xlsx) the Guide page offers for download,
     # held back from the workspace so a visitor can practise an upload.
     tutorial_dir: str = ""
+    # Decode the large tables once at startup (hosted demo) so the first page is fast.
+    warm_cache: bool = False
     # The adopted model. "auto" uses DistilBERT when its folder exists (it is
     # trained on a GPU and not in git) and the word-counting model otherwise.
     severity_model: Literal["auto", "distilbert", "tfidf"] = "auto"
