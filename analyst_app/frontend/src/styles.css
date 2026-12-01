@@ -2732,3 +2732,33 @@ input.is-set {
   min-height: 0;
   padding: 0;
 }
+
+/* Empty results after filtering: impossible to miss. */
+.result-note {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  background: var(--amber-bg);
+  border: 1px solid #ecc98f;
+  border-left: 5px solid var(--amber);
+  border-radius: 8px;
+  padding: 14px 18px;
+  margin: 12px 0;
+  color: var(--amber);
+  font-size: 15px;
+  list-style: none;
+}
+.empty.result-note {
+  flex-direction: column;
+  align-items: flex-start;
+}
+.empty.result-note h2 {
+  color: var(--amber);
+  margin: 0;
+}
+.empty.result-note p {
+  color: var(--ink);
+  margin: 0;
+}

@@ -81,12 +81,13 @@ Docker Space, which now needs a paid account.)
 
 | Page | What a reviewer does there |
 |---|---|
-| **Overview** | Upload the day's MIDAS export (**Upload MIDAS export**), see how many reports to review first, how many are new kinds of events, and which themes are rising. |
-| **Review queue** | Work from the top. Each report shows its priority (**Review first / Review next / Routine**) and why, plus the AI's suggested grade in words (e.g. "E – Temporary harm, treated") and its chance of harm. Filter to reports not yet reviewed, reviewed, or new kinds of events, or to one uploaded file. |
-| **Report page** | Read the narrative; see the AI's grade, chance of harm and the words behind the score; medications and possible contributing factors found in the text; similar earlier reports with the reasons they matched; the themes it belongs to. Record your own grade and event type, then go to the next report. |
-| **Themes & trends** | Themes (groups of similar reports) with a week-by-week or month-by-month count table, filtered by location, service or AI-suggested harm. Spikes are boxed. Rising themes are listed first; any theme can be renamed. |
-| **Medications** | Medication counts per location or service, flagging a drug whose share in one department is at least 2x its share everywhere (3+ reports). |
-| **Search reports** | Describe an event in plain words; filter by location, service and dates. Reports containing the exact words typed (e.g. a drug name) are boosted. |
+| **Overview** | Upload the day's MIDAS export (**Upload MIDAS export**), see how many reports to review first, how many are new kinds of events, and the themes that rose most last week. |
+| **Review queue** | Work from the top. Each report shows its priority (**Review first / Review next / Routine**) and why, the AI's suggested grade in words (e.g. "E – Temporary harm, treated") and its chance of harm. Filter by review status, priority, location, service, event date or uploaded file; filters in use are highlighted. |
+| **Report page** | An at-a-glance strip (priority and why, AI grade, event type, where, when, medications, possible factors), the narrative, the AI's grade on an A–I scale with how sure it is and the words behind the score, similar earlier reports with the reasons they matched, and the themes it belongs to. A compact decision card stays in view: record your grade and event type, then go to the next report. |
+| **Themes & trends** | Reports grouped into about 15 safety areas (Medication, Falls, Lab & specimens, ...), each opening into its themes with an example sentence. Week or month counts, filtered by location, service or AI-suggested harm; spikes are boxed; **any number opens the reports behind it**. "Rising this week" ranks themes by how far last week rose above a usual week. Themes regroup by themselves after about a day's worth of uploads (300 reports). |
+| **Medications** | "What stands out": drugs whose share of a department's medication reports is at least twice the hospital-wide share (3+ reports), ranked; and a drug-by-department grid. Any row or number opens its reports. |
+| **Search reports** | Describe an event in plain words, or pick an example search; filter by location, service and dates. Reports containing the exact words typed (e.g. a drug name) are boosted. |
+| **Guide** | How to use the app, a glossary, practice files, and a **guided tour** that walks a new user through each page, an upload and a review. |
 
 Three parts are keyword rules, not AI, and the app labels them that way:
 contributing factors ("handoff", "pump", "mislabeled", ...), the reasons two

@@ -903,15 +903,15 @@ function Worklist() {
             Return to first page
           </button>
         </div>
-      ) : events.data?.total === 0 && filter !== "all" ? (
-        <div className="empty">
-          <h2>No reports in this view</h2>
-          <p>Try another filter or return to all reports.</p>
+      ) : events.data?.total === 0 && (filter !== "all" || Object.keys(extra).length > 0) ? (
+        <div className="empty result-note" role="status">
+          <h2>No reports match these filters</h2>
+          <p>Change or clear the filters above to see reports.</p>
           <button
             className="secondary"
-            onClick={() => setParams({ filter: "all" })}
+            onClick={() => setParams({})}
           >
-            Show all reports
+            Clear filters
           </button>
         </div>
       ) : (
@@ -1015,11 +1015,13 @@ function Matches({
         </li>
       ))}
       {!matches.length && (
-        <p className="muted">
-          {historical
-            ? "No earlier reports from the past year to compare with."
-            : "No close matches. Try describing what happened in a few plain words, or remove a filter."}
-        </p>
+        <div className="result-note" role="status">
+          <b>
+            {historical
+              ? "No earlier reports from the past year to compare with."
+              : "No close matches. Try describing what happened in a few plain words, or remove a filter."}
+          </b>
+        </div>
       )}
     </ol>
   );

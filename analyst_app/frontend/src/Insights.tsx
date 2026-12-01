@@ -323,7 +323,20 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
       <ErrorNote text={data.error || options.error} />
       {data.loading && <Loading text="Counting reports…" />}
       {d && !d.report_count && (
-        <p className="muted">No reports match these filters.</p>
+        <div className="result-note" role="status">
+          <b>No reports match these filters.</b>
+          <button
+            type="button"
+            className="secondary compact"
+            onClick={() => {
+              setLocation("");
+              setService("");
+              setSeverity("");
+            }}
+          >
+            Clear filters
+          </button>
+        </div>
       )}
       {d && !!d.report_count && (
         <>
@@ -586,7 +599,17 @@ export function MedicationsPage() {
             unit orders and reports. Click a row to read the reports.
           </p>
           {!findings.length ? (
-            <p className="muted">No drug is unusually common in any {noun}.</p>
+            <div className="result-note" role="status">
+              <b>
+                No drug is unusually common in any {noun}
+                {harmWord ? ` for ${harmWord.toLowerCase()}` : ""}.
+              </b>
+              {severity && (
+                <button type="button" className="secondary compact" onClick={() => setSeverity("")}>
+                  Show all reports
+                </button>
+              )}
+            </div>
           ) : (
             <table className="med-table findings">
               <thead>
@@ -729,7 +752,14 @@ export function MedicationsPage() {
               {moreDepts ? `Show top ${MAP_DEPARTMENTS}` : `Show more ${noun}s`}
             </button>
           )}
-          {search && !matching.length && <p className="muted">No {noun} matches “{search}”.</p>}
+          {search && !matching.length && (
+            <div className="result-note" role="status">
+              <b>No {noun} matches “{search}”.</b>
+              <button type="button" className="secondary compact" onClick={() => setSearch("")}>
+                Clear search
+              </button>
+            </div>
+          )}
         </section>
       )}
       {pick && (
@@ -772,7 +802,11 @@ export function RisingBriefing({
     ? `${label(t0.period_start, "week")} – ${label(t0.period_end, "week")}`
     : "";
   if (!rising.length)
-    return <p className="muted">No theme came up more than usual last week.</p>;
+    return (
+      <div className="result-note" role="status">
+        <b>No theme came up more than usual last week.</b>
+      </div>
+    );
   return (
     <div className={"rising" + (compact ? " compact" : "")}>
       {!compact && (
