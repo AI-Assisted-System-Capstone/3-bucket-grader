@@ -5,6 +5,7 @@ from datetime import date, timedelta
 from .batches import review_order, review_tier
 from .contracts import now
 from .explain import safety_flags
+from .theme_labels import describe
 
 
 def event_rows(snapshot):
@@ -68,11 +69,13 @@ def overview(snapshot, today=None):
     # Same "last complete week" weekly_trend reports for this as-of date.
     last_complete_end = today - timedelta(days=today.weekday() + 1)
     patterns = []
+    texts = {r["id"]: r.get("event_comments", "") for r in snapshot["events"]}
     for theme in snapshot["themes"]:
         trend = trends.get(theme["theme_id"])
         patterns.append(
             dict(
                 **{k: v for k, v in theme.items() if k != "centroid"},
+                **describe(theme, texts.get),
                 trend=trend,
                 trend_stale=bool(trend and trend["period_end"] != last_complete_end.isoformat()),
             )

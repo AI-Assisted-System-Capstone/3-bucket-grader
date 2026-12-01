@@ -10,6 +10,7 @@ from datetime import date, timedelta
 import numpy as np
 
 from .explain import medications
+from .theme_labels import AREAS, OTHER, describe
 
 SEVERITY_FILTERS = ("", "none", "some", "serious", "harm")
 GROUP_FIELDS = {"location": "location_name", "service": "encounter_service"}
@@ -76,31 +77,46 @@ def spikes(counts, minimum, z_threshold, window=4):
     return found
 
 
-def theme_trends(snapshot, settings, period="week", location="", service="", severity="", theme_id=""):
+def _kept_and_periods(snapshot, period, location, service, severity):
     events = {r["id"]: r for r in snapshot["events"]}
     ai = {r["event_id"]: r for r in snapshot["ai_results"]}
-    themes = {t["theme_id"]: t for t in snapshot["themes"]}
-    if theme_id:
-        themes = {k: v for k, v in themes.items() if k == theme_id}
     kept = {
         key: date.fromisoformat(str(r["event_date"]))
         for key, r in events.items()
         if keep(r, ai.get(key), location, service, severity)
     }
-    if not kept:
-        return dict(period=period, periods=[], overall=[], themes=[], report_count=0, unthemed=[])
     # Always the whole workspace's date range, so a filter never hides the
     # last weeks; they show as zeros instead.
     every = [date.fromisoformat(str(r["event_date"])) for r in events.values()]
-    periods = _periods(min(every), max(every), period)
+    periods = _periods(min(every), max(every), period) if every else []
+    return events, ai, kept, periods
+
+
+def _theme_areas(snapshot, events):
+    text_of = lambda key: (events.get(key) or {}).get("event_comments", "")
+    return {t["theme_id"]: describe(t, text_of) for t in snapshot["themes"]}
+
+
+def theme_trends(snapshot, settings, period="week", location="", service="", severity="", theme_id=""):
+    events, ai, kept, periods = _kept_and_periods(snapshot, period, location, service, severity)
+    themes = {t["theme_id"]: t for t in snapshot["themes"]}
+    if theme_id:
+        themes = {k: v for k, v in themes.items() if k == theme_id}
+    if not kept:
+        return dict(period=period, periods=[], overall=[], themes=[], areas=[], report_count=0, unthemed=[])
+    labels = _theme_areas(snapshot, events)
     index = {p: i for i, p in enumerate(periods)}
     members = defaultdict(Counter)
     in_any = set()
+    area_events = defaultdict(set)
     for row in snapshot["event_themes"]:
-        if row["event_id"] in kept:
-            in_any.add(row["event_id"])
-        if row["theme_id"] in themes and row["event_id"] in kept:
-            members[row["theme_id"]][index[period_start(kept[row["event_id"]], period)]] += 1
+        key = row["event_id"]
+        if key not in kept:
+            continue
+        in_any.add(key)
+        if row["theme_id"] in themes:
+            members[row["theme_id"]][index[period_start(kept[key], period)]] += 1
+            area_events[labels[row["theme_id"]]["area"]].add(key)
     unthemed = Counter(
         index[period_start(d, period)] for key, d in kept.items() if key not in in_any
     )
@@ -111,18 +127,82 @@ def theme_trends(snapshot, settings, period="week", location="", service="", sev
         if not sum(counts):
             continue
         found = spikes(counts, settings.minimum_event_count, settings.z_score_threshold)
-        rows.append(dict(theme_id=key, name=theme["name"], counts=counts, total=sum(counts), spikes=found))
+        rows.append(dict(theme_id=key, name=theme["name"], counts=counts, total=sum(counts),
+                         spikes=found, **labels[key]))
     rows.sort(key=lambda r: (-r["total"], r["name"]))
+    # Areas count each report once, however many of the area's themes it is in.
+    areas = []
+    order = list(AREAS) + [OTHER]
+    for area, keys in area_events.items():
+        per = Counter(index[period_start(kept[k], period)] for k in keys)
+        counts = [per[i] for i in range(len(periods))]
+        areas.append(dict(
+            area=area, counts=counts, total=len(keys),
+            spikes=spikes(counts, settings.minimum_event_count, settings.z_score_threshold),
+            theme_count=sum(r["area"] == area for r in rows),
+        ))
+    areas.sort(key=lambda a: (-a["total"], order.index(a["area"])))
     return dict(
         period=period,
         periods=[p.isoformat() for p in periods],
         overall=[overall[i] for i in range(len(periods))],
         themes=rows,
+        areas=areas,
         report_count=len(kept),
         # Reports close to no theme: newer reports often are until themes are
         # updated, which would otherwise look like every theme falling.
         unthemed=[unthemed[i] for i in range(len(periods))],
     )
+
+
+def _excerpt(text, limit=260):
+    text = " ".join(str(text or "").split())
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def cell_reports(snapshot, period, start, location="", service="", severity="",
+                 theme_id="", area="", row="", limit=200):
+    """The reports behind one number in the theme table: one theme, one area,
+    every report ("all") or reports in no theme ("unthemed"), for one period,
+    with the same filters as the table."""
+    events, ai, kept, _ = _kept_and_periods(snapshot, period, location, service, severity)
+    first = date.fromisoformat(start)
+    in_period = {k for k, d in kept.items() if period_start(d, period) == first}
+    if row == "all":
+        chosen = in_period
+    elif row == "unthemed":
+        chosen = in_period - {m["event_id"] for m in snapshot["event_themes"]}
+    elif theme_id:
+        chosen = {m["event_id"] for m in snapshot["event_themes"]
+                  if m["theme_id"] == theme_id and m["event_id"] in in_period}
+    elif area:
+        labels = _theme_areas(snapshot, events)
+        chosen = {m["event_id"] for m in snapshot["event_themes"]
+                  if m["event_id"] in in_period and labels.get(m["theme_id"], {}).get("area") == area}
+    else:
+        chosen = set()
+    return _report_list([events[k] for k in chosen], ai, limit)
+
+
+def _report_list(records, ai, limit=200):
+    """Short report rows for a pop-up list, most urgent first."""
+    items = []
+    for r in records:
+        result = ai.get(r["id"]) or {}
+        severity_result = result.get("severity") or {}
+        items.append(dict(
+            id=r["id"],
+            event_id=r.get("event_id"),
+            event_date=str(r.get("event_date")),
+            location_name=r.get("location_name") or "",
+            encounter_service=r.get("encounter_service") or "",
+            grade=severity_result.get("grade"),
+            harm_probability=severity_result.get("harm_probability_calibrated"),
+            priority=bool(severity_result.get("priority_flag")) or bool(result.get("safety_flags")),
+            snippet=_excerpt(r.get("event_comments")),
+        ))
+    items.sort(key=lambda i: (not i["priority"], -(i["harm_probability"] or 0), i["event_date"]))
+    return dict(total=len(items), items=items[:limit])
 
 
 def medication_table(snapshot, group="location", severity="", min_count=3, ratio=2.0):
@@ -178,3 +258,19 @@ def medication_table(snapshot, group="location", severity="", min_count=3, ratio
         overall=[dict(medication=n, count=c) for n, c in overall.most_common()],
         rule=f"Flagged when a drug's share of this department's medication reports is at least {ratio:g}x its share everywhere, with {min_count}+ reports.",
     )
+
+
+def medication_reports(snapshot, group="location", severity="", department="", medication=""):
+    """The reports behind one medication count: one drug, optionally in one department."""
+    field = GROUP_FIELDS[group]
+    ai = {r["event_id"]: r for r in snapshot["ai_results"]}
+    chosen = []
+    for record in snapshot["events"]:
+        if not keep(record, ai.get(record["id"]), severity=severity):
+            continue
+        if department and str(record.get(field) or "").strip() != department:
+            continue
+        if medication and medication not in medications(record):
+            continue
+        chosen.append(record)
+    return _report_list(chosen, ai)

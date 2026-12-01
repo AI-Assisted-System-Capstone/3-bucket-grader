@@ -55,6 +55,7 @@ import {
 } from "./labels";
 import { MedicationsPage, ThemeTrendsPanel } from "./Insights";
 import { GuidePage } from "./Guide";
+import { TourProvider } from "./Tour";
 import "./styles.css";
 
 export async function api<T>(path: string, body?: unknown): Promise<T> {
@@ -279,14 +280,15 @@ function PatternCard({ pattern }: { pattern: Pattern }) {
       className={"pattern-card " + (t?.status || "")}
     >
       <div className="row">
-        <span className="pattern-icon">
-          <Layers3 size={18} />
-        </span>
+        <span className="pattern-area">{pattern.area || "Theme"}</span>
         <Tag kind={t?.status}>
           {t ? TREND_WORDS[t.status] : "Not enough history"}
         </Tag>
       </div>
       <h3>{pattern.name}</h3>
+      {pattern.example && (
+        <p className="pattern-example">e.g. “{pattern.example}”</p>
+      )}
       <p>{topLocations(pattern.location_distribution)}</p>
       {harmShare(pattern.severity_distribution) && (
         <p className="muted">{harmShare(pattern.severity_distribution)}</p>
@@ -333,6 +335,7 @@ function EventTable({
     <div
       className="table-wrap"
       role="region"
+      data-tour="queue-list"
       aria-label="Safety reports table"
       tabIndex={0}
     >
@@ -463,13 +466,36 @@ function Worklist() {
     Math.max(1, Math.min(1000000, Number(params.get("page")) || 1)),
   );
   const offset = (Math.floor(page) - 1) * 50;
+  // Extra filters, kept in the address so Back and links keep them.
+  const extra: Record<string, string> = {};
+  for (const key of ["tier", "location", "service", "from", "to"]) {
+    const v = params.get(key);
+    if (v) extra[key] = v;
+  }
+  function setFilter(key: string, value: string) {
+    const next: Record<string, string> = { filter, ...extra };
+    if (value) next[key] = value;
+    else delete next[key];
+    setParams(next);
+  }
   function paginate(next: number) {
     setParams(
       batchId
         ? { batch: batchId, page: String(next) }
-        : { filter, page: String(next) },
+        : { filter, ...extra, page: String(next) },
     );
   }
+  const filterOptions = useLoad<FilterOptions>("/filters");
+  const extraQuery = Object.entries({
+    tier: extra.tier,
+    location: extra.location,
+    service: extra.service,
+    date_from: extra.from,
+    date_to: extra.to,
+  })
+    .filter(([, v]) => v)
+    .map(([k, v]) => `&${k}=${encodeURIComponent(v!)}`)
+    .join("");
   const [tick, setTick] = useState(0),
     [show, setShow] = useState(params.get("new") === "1"),
     [error, setError] = useState(""),
@@ -481,7 +507,7 @@ function Worklist() {
   const events = useLoad<{ items: Event[]; total: number; batch?: Batch }>(
     batchId
       ? `/batches/${encodeURIComponent(batchId)}?offset=${offset}&limit=50`
-      : `/events?offset=${offset}&limit=50&filter=${filter}`,
+      : `/events?offset=${offset}&limit=50&filter=${filter}${extraQuery}`,
     tick,
     true,
   );
@@ -531,6 +557,7 @@ function Worklist() {
         );
       }
       const saved: Batch = await response.json();
+      window.dispatchEvent(new Event("tour:uploaded"));
       setShowUpload(false);
       setParams({ batch: saved.id });
       setTick((value) => value + 1);
@@ -610,6 +637,7 @@ function Worklist() {
       {showUpload && (
         <form
           id="upload-export"
+          data-tour="upload"
           className="panel form report-form"
           onSubmit={upload}
           aria-busy={uploading}
@@ -638,37 +666,39 @@ function Worklist() {
         </form>
       )}
       <div className="worklist-toolbar">
-        <label className="inline">
-          Uploaded file
-          <select
-            value={batchId}
-            onChange={(e) => {
-              setError("");
-              setParams(e.target.value ? { batch: e.target.value } : {});
-            }}
-          >
-            <option value="">All uploads</option>
-            {batchId && !history.data?.some((item) => item.id === batchId) && (
-              <option value={batchId}>Selected upload</option>
-            )}
-            {history.data?.map((item) => (
-              <option value={item.id} key={item.id}>
-                {new Date(item.uploaded_at).toLocaleString()} ·{" "}
-                {item.report_count} reports
-                {item.new_count < item.report_count
-                  ? ` (${item.new_count} new)`
-                  : ""}
-              </option>
-            ))}
-          </select>
-        </label>
+        {(!!history.data?.length || batchId) && (
+          <label className="inline">
+            Uploaded file
+            <select
+              value={batchId}
+              onChange={(e) => {
+                setError("");
+                setParams(e.target.value ? { batch: e.target.value } : {});
+              }}
+            >
+              <option value="">All uploads</option>
+              {batchId && !history.data?.some((item) => item.id === batchId) && (
+                <option value={batchId}>Selected upload</option>
+              )}
+              {history.data?.map((item) => (
+                <option value={item.id} key={item.id}>
+                  {new Date(item.uploaded_at).toLocaleString()} ·{" "}
+                  {item.report_count} reports
+                  {item.new_count < item.report_count
+                    ? ` (${item.new_count} new)`
+                    : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {!batchId && (
           <>
             <label className="inline">
               Show reports
               <select
                 value={filter}
-                onChange={(e) => setParams({ filter: e.target.value })}
+                onChange={(e) => setFilter("filter", e.target.value)}
               >
                 {Object.entries(filters).map(([value, label]) => (
                   <option key={value} value={value}>
@@ -677,7 +707,69 @@ function Worklist() {
                 ))}
               </select>
             </label>
-
+            <label className="inline">
+              Priority
+              <select
+                value={extra.tier || ""}
+                onChange={(e) => setFilter("tier", e.target.value)}
+              >
+                <option value="">Any priority</option>
+                {["immediate", "secondary", "routine"].map((t) => (
+                  <option key={t} value={t}>
+                    {TIER_NAMES[t]}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="inline">
+              Location
+              <select
+                value={extra.location || ""}
+                onChange={(e) => setFilter("location", e.target.value)}
+              >
+                <option value="">All locations</option>
+                {filterOptions.data?.locations.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="inline">
+              Service
+              <select
+                value={extra.service || ""}
+                onChange={(e) => setFilter("service", e.target.value)}
+              >
+                <option value="">All services</option>
+                {filterOptions.data?.services.map((v) => (
+                  <option key={v}>{v}</option>
+                ))}
+              </select>
+            </label>
+            <label className="inline">
+              From
+              <input
+                type="date"
+                value={extra.from || ""}
+                min={filterOptions.data?.date_min || undefined}
+                max={filterOptions.data?.date_max || undefined}
+                onChange={(e) => setFilter("from", e.target.value)}
+              />
+            </label>
+            <label className="inline">
+              To
+              <input
+                type="date"
+                value={extra.to || ""}
+                min={filterOptions.data?.date_min || undefined}
+                max={filterOptions.data?.date_max || undefined}
+                onChange={(e) => setFilter("to", e.target.value)}
+              />
+            </label>
+            {(filter !== "all" || Object.keys(extra).length > 0) && (
+              <button type="button" className="link-button" onClick={() => setParams({})}>
+                Clear filters
+              </button>
+            )}
           </>
         )}
       </div>
@@ -685,7 +777,7 @@ function Worklist() {
         <ErrorNote text="Upload history could not load. Refresh the worklist to retry." />
       )}
       {batch && (
-        <section className="panel report-form" aria-label="Batch summary">
+        <section className="panel report-form" aria-label="Batch summary" data-tour="batch">
           <h2>Uploaded {new Date(batch.uploaded_at).toLocaleString()}</h2>
           <p>
             {batch.report_count} reports in the file · {batch.new_count} new
@@ -924,6 +1016,121 @@ function Matches({
 }
 const grades = ["A", "B1", "B2", "C", "D", "E", "F", "G", "H", "I"],
   codes = ["ADR", "C", "E", "EQ", "FALL", "I", "ME", "O", "SH", "SI", "T"];
+const GRADE_ORDER = ["A", "B1", "B2", "C", "D", "E", "F", "G", "H", "I"];
+
+function reviewTier(a: AI | null) {
+  const sev = a?.severity;
+  if (!sev) return null;
+  if (a!.safety_flags?.length || sev.priority_flag) return "immediate";
+  return HARM_GRADES.includes(sev.grade) || sev.grade === "D" ? "secondary" : "routine";
+}
+
+/** The key facts of a report in one strip, read before the narrative. */
+function ReportGlance({ r, a }: { r: Event; a: AI | null }) {
+  const sev = a?.severity;
+  const tier = reviewTier(a);
+  const why = a?.safety_flags?.length
+    ? a.safety_flags.join(", ")
+    : sev?.priority_flag
+      ? "AI harm estimate above the review cutoff"
+      : tier
+        ? TIER_HELP[tier]
+        : "";
+  const meds = r.facts?.medications || [];
+  const factors = r.facts?.contributing_factors || [];
+  return (
+    <section className="panel glance" aria-label="Report at a glance">
+      <div className="glance-item glance-priority">
+        <small>Priority</small>
+        <Tag kind={tier === "immediate" ? "watch" : undefined}>
+          {tier === "immediate" && <AlertTriangle size={13} />}
+          {tier ? TIER_NAMES[tier] : a?.status === "pending" ? "Grading…" : "Not graded"}
+        </Tag>
+        {why && <span className="muted">{why}</span>}
+      </div>
+      <div className="glance-item">
+        <small>AI-suggested grade</small>
+        <b>{sev ? gradeText(sev.grade) : "—"}</b>
+        {sev && <span className="muted">Chance of harm {pct(sev.harm_probability_calibrated)}</span>}
+      </div>
+      <div className="glance-item">
+        <small>Event type (AI)</small>
+        <b>{a?.event_type?.event_type_label || "—"}</b>
+      </div>
+      <div className="glance-item">
+        <small>Where</small>
+        <b>{r.location_name || "Not supplied"}</b>
+        {r.encounter_service && <span className="muted">{r.encounter_service}</span>}
+      </div>
+      <div className="glance-item">
+        <small>When</small>
+        <b>{r.event_date}</b>
+        {r.event_time && <span className="muted">{r.event_time.slice(0, 5)}</span>}
+      </div>
+      <div className="glance-item">
+        <small title="Picked out by matching words, not by the AI. Check against the narrative.">
+          Medications mentioned
+        </small>
+        <div className="row">
+          {meds.length ? meds.map((m) => <Tag key={m}>{m}</Tag>) : <span className="muted">None</span>}
+        </div>
+      </div>
+      <div className="glance-item">
+        <small title="Picked out by matching phrases such as handoff, pump or mislabeled. Check against the narrative.">
+          Possible factors
+        </small>
+        <div className="row">
+          {factors.length ? factors.map((f) => <Tag key={f}>{f}</Tag>) : <span className="muted">None found</span>}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** Grades A–I as one bar from least to most severe, with the AI's grade
+ * marked and how sure it is of each grade underneath. */
+function SeverityScale({ grade, probs }: { grade: string; probs: Record<string, number> }) {
+  const top = GRADE_ORDER.map((g) => [g, probs[g] || 0] as [string, number]).sort((x, y) => y[1] - x[1]);
+  const [best, second] = top;
+  const sure =
+    best[1] >= 0.9
+      ? `The AI is very sure: ${pct(best[1])} for ${best[0]}.`
+      : `Most likely ${best[0]} (${pct(best[1])}), then ${second[0]} (${pct(second[1])}).`;
+  return (
+    <div className="sev-scale" aria-label={`Suggested grade ${gradeText(grade)} on the A to I scale`}>
+      <div className="sev-bars" aria-hidden="true">
+        {GRADE_ORDER.map((g) => (
+          <span key={g} title={`${g} – ${GRADE_NAMES[g]}: ${pct(probs[g] || 0)}`}>
+            {(probs[g] || 0) >= 0.01 && <i style={{ height: Math.max(3, (probs[g] || 0) * 44) }} />}
+          </span>
+        ))}
+      </div>
+      <div className="sev-track">
+        {GRADE_ORDER.map((g) => (
+          <span
+            key={g}
+            className={"sev-seg sev-" + g + (g === grade ? " current" : "")}
+            title={`${g} – ${GRADE_NAMES[g]}`}
+          >
+            {g}
+          </span>
+        ))}
+      </div>
+      <div className="sev-groups">
+        <span style={{ flex: 5 }}>No harm</span>
+        <span style={{ flex: 2 }}>Temporary harm</span>
+        <span style={{ flex: 3 }}>Serious harm</span>
+      </div>
+      <p className="sev-current">
+        <b>{gradeText(grade)}</b>
+      </p>
+      <p className="muted sev-sure">
+        {sure} Hover a letter for its meaning.
+      </p>
+    </div>
+  );
+}
+
 function EventDetail() {
   const { id } = useParams();
   const location = useLocation(),
@@ -968,6 +1175,7 @@ function EventDetail() {
     const f = new FormData(e.currentTarget);
     try {
       await api(`/events/${id}/feedback`, Object.fromEntries(f));
+      window.dispatchEvent(new Event("tour:decision-saved"));
       setNextId("saved");
       setTick(tick + 1);
     } catch (e) {
@@ -1049,14 +1257,18 @@ function EventDetail() {
           {notice}
         </div>
       )}
+      {r && <ReportGlance r={r} a={a} />}
       {r && (
         <div className="detail-grid report-grid">
           <div className="report-top">
-            <section className="panel">
+            <section className="panel" data-tour="narrative">
               <div className="section-title">
-                <h2>What the reporter wrote</h2>
+                <h2>What happened</h2>
+                <span className="muted">In the reporter's words</span>
               </div>
               <p className="narrative">{r.event_comments}</p>
+              <details className="more-fields">
+              <summary>All report fields</summary>
               <div className="metadata">
                 {[
                   ["Event date", r.event_date],
@@ -1094,46 +1306,11 @@ function EventDetail() {
                     </div>
                   ))}
               </div>
+              </details>
             </section>
-            {r.facts && (
-              <section className="panel facts">
-                <div className="section-title">
-                  <h2>Found in this report</h2>
-                  <Tag>Keyword rules, not AI</Tag>
-                </div>
-                <div>
-                  <small className="muted">Medications</small>
-                  <div className="row">
-                    {r.facts.medications.length ? (
-                      r.facts.medications.map((m) => <Tag key={m}>{m}</Tag>)
-                    ) : (
-                      <span className="muted">None listed on the report</span>
-                    )}
-                  </div>
-                </div>
-                <div>
-                  <small className="muted">Possible contributing factors</small>
-                  <div className="row">
-                    {r.facts.contributing_factors.length ? (
-                      r.facts.contributing_factors.map((f) => (
-                        <Tag key={f}>{f}</Tag>
-                      ))
-                    ) : (
-                      <span className="muted">
-                        None of the standard factors were mentioned
-                      </span>
-                    )}
-                  </div>
-                </div>
-                <p className="muted">
-                  Picked out by matching phrases such as "handoff", "pump" or
-                  "mislabeled". Check them against the narrative.
-                </p>
-              </section>
-            )}
           </div>
           <aside className="report-aside">
-            <section className="panel ai-panel">
+            <section className="panel ai-panel" data-tour="ai">
               <div className="section-title">
                 <h2>
                   <Activity size={18} /> AI suggestions
@@ -1144,37 +1321,17 @@ function EventDetail() {
                   ] || a?.status}
                 </Tag>
               </div>
-              <p className="muted">
-                A starting point for your review, not a decision.
-              </p>
               {ai.loading && <Loading text="Loading suggestions…" />}
               {a?.severity ? (
                 <>
-                  <div className="grade">
-                    <strong>{a.severity.grade}</strong>
-                    <div>
-                      Suggested grade
-                      <small>{GRADE_NAMES[a.severity.grade]}</small>
-                    </div>
-                  </div>
+                  <h3 className="ai-sub">Suggested grade</h3>
+                  <SeverityScale
+                    grade={a.severity.grade}
+                    probs={a.severity.grade_probabilities}
+                  />
                   {a.severity.fixture && (
                     <Tag kind="watch">Sample mode: not a real prediction</Tag>
                   )}
-                  <dl>
-                    <dt>Chance of harm (AI estimate)</dt>
-                    <dd>{pct(a.severity.harm_probability_calibrated)}</dd>
-                    <dt>Priority</dt>
-                    <dd>
-                      {a.safety_flags?.length
-                        ? "Review first: " + a.safety_flags.join(", ").toLowerCase()
-                        : a.severity.priority_flag
-                          ? "Review first: harm estimate is above the review cutoff"
-                          : HARM_GRADES.includes(a.severity.grade) ||
-                              a.severity.grade === "D"
-                            ? "Review next"
-                            : "Routine"}
-                    </dd>
-                  </dl>
                   {!!a.safety_flags?.length &&
                   !HARM_GRADES.includes(a.severity.grade) ? (
                     <p className="callout">
@@ -1196,51 +1353,20 @@ function EventDetail() {
                   {!!a.severity.harm_words?.length && (
                     <div className="why-flagged">
                       <h3>Why this score</h3>
-                      <p className="muted">
-                        {a.severity.explainer
-                          ? "The grade comes from a model that reads the whole report and cannot point to single words. These are the words a simpler word-counting model weighed for the same report; the two usually agree, but not always. "
-                          : "Words in this report that pushed the AI toward harm. "}
-                        They show what was noticed, not what caused the event,
-                        and "not" or "no" is not understood.
+                      <p
+                        className="muted"
+                        title={
+                          a.severity.explainer
+                            ? "The grade comes from a model that reads the whole report and cannot point to single words. These words come from a simpler word-counting model run on the same report; the two usually agree. \"not\" or \"no\" is not understood."
+                            : "\"not\" or \"no\" is not understood."
+                        }
+                      >
+                        Words that pushed the harm score up. They show what the
+                        AI noticed, not what caused the event.
                       </p>
                       <WordList words={a.severity.harm_words} />
-                      {!!a.severity.safe_words?.filter((w) => Math.abs(w.effect) >= 0.005).length && (
-                        <>
-                          <p className="muted">Words that pushed it away from harm:</p>
-                          <WordList words={a.severity.safe_words} />
-                        </>
-                      )}
                     </div>
                   )}
-                  <details>
-                    <summary>What do the grades mean?</summary>
-                    <dl className="grade-legend">
-                      {Object.entries(GRADE_NAMES).map(([g, name]) => (
-                        <React.Fragment key={g}>
-                          <dt>{g}</dt>
-                          <dd>{name}</dd>
-                        </React.Fragment>
-                      ))}
-                    </dl>
-                    <p className="muted">E to I count as harm.</p>
-                  </details>
-                  <details>
-                    <summary>How sure is the AI about each grade?</summary>
-                    <Distribution
-                      title="Chance of each grade"
-                      values={a.severity.grade_probabilities}
-                      order="grade"
-                      percent
-                    />
-                    <p className="muted">
-                      These raw grade scores lean toward harm on purpose, so
-                      that harm is rarely missed. Together the harm grades
-                      (E–I) make {pct(a.severity.triage_score_raw)}; the
-                      "chance of harm" above is that same score adjusted to how
-                      often harm really happens. A report goes to Review first
-                      when the raw score passes the review cutoff.
-                    </p>
-                  </details>
                 </>
               ) : (
                 !ai.loading && (
@@ -1251,29 +1377,24 @@ function EventDetail() {
                   </p>
                 )
               )}
-              <hr />
-              <h3>Suggested event type</h3>
-              {a?.event_type ? (
-                <>
-                  <b>{a.event_type.event_type_label}</b>
-                  <p className="muted">
-                    AI is{" "}
-                    {a.event_type.confidence > 0.99
-                      ? "over 99%"
-                      : pct(a.event_type.confidence)}{" "}
-                    sure
-                    {a.event_type.fixture ? " · sample" : ""}
-                  </p>
-                </>
-              ) : (
-                !ai.loading && (
-                  <p className="unavailable">
-                    {a?.status === "pending"
-                      ? "Working on it…"
-                      : "Event-type AI is not installed."}
-                  </p>
-                )
-              )}
+              <p className="ai-type">
+                <span className="muted">Suggested event type</span>{" "}
+                {a?.event_type ? (
+                  <>
+                    <b>{a.event_type.event_type_label}</b>{" "}
+                    <span className="muted">
+                      ({a.event_type.confidence > 0.99 ? "over 99%" : pct(a.event_type.confidence)} sure
+                      {a.event_type.fixture ? ", sample" : ""})
+                    </span>
+                  </>
+                ) : (
+                  !ai.loading && (
+                    <span className="unavailable">
+                      {a?.status === "pending" ? "working on it…" : "not available"}
+                    </span>
+                  )
+                )}
+              </p>
               <ErrorNote
                 text={
                   a
@@ -1305,6 +1426,7 @@ function EventDetail() {
             </section>
             <section
               className="panel decision"
+              data-tour="decision"
               id="analyst-decision"
               tabIndex={-1}
             >
@@ -1312,8 +1434,8 @@ function EventDetail() {
                 <CheckCircle2 size={18} /> Your decision
               </h2>
               <p className="muted">
-                Choose the grade and event type you think are right. The AI's
-                suggestion is shown under each field and is kept separately.
+                After reading the report, choose the grade and event type you
+                think are right. The AI's suggestion is kept separately.
               </p>
               {r.analyst_decisions?.map((d) => (
                 <div className="saved-decision" key={d.id}>
@@ -1394,10 +1516,13 @@ function EventDetail() {
                     Use the AI's suggestion
                   </button>
                 )}
-                <label>
-                  Note (optional)
-                  <textarea name="note" maxLength={2000} />
-                </label>
+                <details className="note-field">
+                  <summary>Add a note (optional)</summary>
+                  <label>
+                    <span className="sr-only">Note</span>
+                    <textarea name="note" maxLength={2000} />
+                  </label>
+                </details>
                 <button disabled={saving}>
                   {saving
                     ? "Saving…"
@@ -1410,6 +1535,7 @@ function EventDetail() {
                 (queueNext.data.items.find((e) => e.id !== id) ? (
                   <Link
                     className="button secondary next-report"
+                    data-tour="next-report"
                     to={
                       "/events/" +
                       queueNext.data.items.find((e) => e.id !== id)!.id
@@ -1423,7 +1549,7 @@ function EventDetail() {
             </section>
           </aside>
           <div className="report-rest">
-            <section className="panel">
+            <section className="panel" data-tour="similar">
               <div className="section-title">
                 <h2>Similar earlier reports</h2>
                 <form
@@ -1563,7 +1689,8 @@ function Distribution({
   );
 }
 function Trends() {
-  const [showAllCards, setShowAllCards] = useState(false);
+  const [showAllCards, setShowAllCards] = useState(false),
+    [area, setArea] = useState("");
   const [tick, setTick] = useState(0),
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
@@ -1633,9 +1760,28 @@ function Trends() {
           <span className="muted">{patterns.data.length} themes in total</span>
         </div>
       )}
+      {patterns.data && !!patterns.data.length && (
+        <div className="area-chips" role="group" aria-label="Show themes in one area">
+          {["", ...Array.from(new Set(patterns.data.map((p) => p.area || "Other")))
+            .sort((a, b) =>
+              patterns.data!.filter((p) => (p.area || "Other") === b).length -
+              patterns.data!.filter((p) => (p.area || "Other") === a).length)].map((a) => (
+            <button
+              key={a || "all"}
+              type="button"
+              className="secondary compact"
+              aria-pressed={area === a}
+              onClick={() => setArea(a)}
+            >
+              {a || "All areas"}
+              {a && ` (${patterns.data!.filter((p) => (p.area || "Other") === a).length})`}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="pattern-grid">
         {patterns.data
-          ?.slice()
+          ?.filter((p) => !area || (p.area || "Other") === area)
           .sort(patternOrder)
           .filter(
             (p, i) =>
@@ -1896,7 +2042,7 @@ function SearchPage() {
         title="Search reports"
         description="Describe an event in your own words. Reports that describe something similar come first, even if they use different words."
       />
-      <section className="panel search-panel">
+      <section className="panel search-panel" data-tour="search">
         <form onSubmit={search} className="form" aria-busy={busy}>
           <fieldset disabled={busy}>
             <label>
@@ -2022,6 +2168,7 @@ export function App() {
   const [tick, setTick] = useState(0);
   const health = useLoad<Health>("/health", tick);
   return (
+    <TourProvider>
     <div className="app">
       <a className="skip-link" href="#main-content">
         Skip to main content
@@ -2065,22 +2212,6 @@ export function App() {
             );
           })}
         </nav>
-        <div className="sidebar-bottom">
-          <div>
-            <span className="status-dot" />
-            {health.data?.demo_notice ? "Online demo" : "Local workspace"}
-          </div>
-          <p>
-            {health.data?.demo_notice
-              ? "Synthetic reports only."
-              : "Reports stay on this device."}
-          </p>
-          <div className="project-label">
-            PENN STATE HEALTH
-            <br />
-            <small>Capstone prototype · Unofficial</small>
-          </div>
-        </div>
       </aside>
       <div className="main">
         {/* Shown only when something needs attention. */}
@@ -2129,5 +2260,6 @@ export function App() {
         </main>
       </div>
     </div>
+    </TourProvider>
   );
 }

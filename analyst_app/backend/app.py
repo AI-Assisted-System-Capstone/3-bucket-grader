@@ -6,8 +6,9 @@ from collections import Counter
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
+from datetime import date
 from pathlib import Path
-from typing import List, Literal
+from typing import List, Literal, Optional
 from uuid import UUID
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
@@ -20,7 +21,8 @@ from starlette.concurrency import run_in_threadpool
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order, review_tier
 from .config import Settings
 from .explain import KEYWORD_BOOST, MIN_SEARCH_SIMILARITY, contributing_factors, enrich_matches, key_terms, medications, searchable
-from .insights import medication_table, theme_trends
+from .insights import cell_reports, medication_reports, medication_table, theme_trends
+from .theme_labels import describe
 from .patterns import theme_signature
 from .contracts import (
     AIResult,
@@ -149,7 +151,10 @@ def create_app(settings=None, encoder=None):
         value = app.state.db.get("themes", key)
         if value is None:
             raise HTTPException(404, "Pattern not found")
-        return {k: v for k, v in value.items() if k != "centroid"}
+        text_of = lambda i: (app.state.db.get("events", i) or {}).get("event_comments", "")
+        return dict(
+            {k: v for k, v in value.items() if k != "centroid"}, **describe(value, text_of)
+        )
 
     def batch(key):
         value = app.state.db.get("import_batches", key)
@@ -188,17 +193,30 @@ def create_app(settings=None, encoder=None):
         filter: Literal[
             "all", "unreviewed", "priority", "reviewed", "analysis_issues", "novel"
         ] = "all",
+        tier: Literal["", "immediate", "secondary", "routine", "unscored"] = "",
+        location: str = Query("", max_length=200),
+        service: str = Query("", max_length=200),
+        date_from: Optional[date] = None,
+        date_to: Optional[date] = None,
     ):
-        records = [
-            r
-            for r in event_rows(app.state.db.snapshot("events", "ai_results", "analyst_feedback"))
-            if matches_filter(r, filter)
-        ]
+        records = []
+        for r in event_rows(app.state.db.snapshot("events", "ai_results", "analyst_feedback")):
+            if not matches_filter(r, filter):
+                continue
+            if location and (r.get("location_name") or "") != location:
+                continue
+            if service and (r.get("encounter_service") or "") != service:
+                continue
+            day = str(r.get("event_date") or "")
+            if date_from and day < date_from.isoformat():
+                continue
+            if date_to and day > date_to.isoformat():
+                continue
+            r["batch_tier"] = review_tier(r["ai"], r["event_comments"]) if r["ai"] else None
+            if tier and (r["batch_tier"] or "unscored") != tier:
+                continue
+            records.append(r)
         records.sort(key=review_order)
-        for record in records:
-            record["batch_tier"] = (
-                review_tier(record["ai"], record["event_comments"]) if record["ai"] else None
-            )
         return dict(
             total=len(records),
             items=records[offset : offset + limit],
@@ -490,12 +508,39 @@ def create_app(settings=None, encoder=None):
             theme_id,
         )
 
+    @app.get("/api/theme-trends/reports")
+    def theme_trend_reports(
+        start: date,
+        period: Literal["week", "month"] = "week",
+        location: str = Query("", max_length=200),
+        service: str = Query("", max_length=200),
+        severity: Literal["", "none", "some", "serious", "harm"] = "",
+        theme_id: str = Query("", max_length=100),
+        area: str = Query("", max_length=100),
+        row: Literal["", "all", "unthemed"] = "",
+    ):
+        return cell_reports(
+            app.state.db.snapshot("events", "ai_results", "themes", "event_themes"),
+            period, start.isoformat(), location, service, severity, theme_id, area, row,
+        )
+
     @app.get("/api/medications")
     def medications_by_department(
         group: Literal["location", "service"] = "location",
         severity: Literal["", "none", "some", "serious", "harm"] = "",
     ):
         return medication_table(app.state.db.snapshot("events", "ai_results"), group, severity)
+
+    @app.get("/api/medications/reports")
+    def medication_report_list(
+        medication: str = Query(..., min_length=1, max_length=200),
+        group: Literal["location", "service"] = "location",
+        severity: Literal["", "none", "some", "serious", "harm"] = "",
+        department: str = Query("", max_length=200),
+    ):
+        return medication_reports(
+            app.state.db.snapshot("events", "ai_results"), group, severity, department, medication
+        )
 
     def tutorial_files():
         folder = Path(settings.tutorial_dir) if settings.tutorial_dir else None

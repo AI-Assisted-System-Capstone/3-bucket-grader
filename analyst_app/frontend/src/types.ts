@@ -49,6 +49,26 @@ export type ThemeTrendRow = {
   counts: number[];
   total: number;
   spikes: number[];
+  area?: string;
+  example?: string | null;
+};
+export type AreaTrendRow = {
+  area: string;
+  counts: number[];
+  total: number;
+  spikes: number[];
+  theme_count: number;
+};
+export type CellReport = {
+  id: string;
+  event_id: string;
+  event_date: string;
+  location_name: string;
+  encounter_service: string;
+  grade?: string | null;
+  harm_probability?: number | null;
+  priority: boolean;
+  snippet: string;
 };
 export type ThemeTrends = {
   period: "week" | "month";
@@ -57,6 +77,7 @@ export type ThemeTrends = {
   themes: ThemeTrendRow[];
   report_count: number;
   unthemed?: number[];
+  areas?: AreaTrendRow[];
 };
 export type MedicationRow = {
   medication: string;
@@ -154,6 +175,8 @@ export type Batch = {
 };
 export type Pattern = {
   renamed?: boolean;
+  area?: string | null;
+  example?: string | null;
   trend_stale?: boolean;
   theme_id: string;
   name: string;

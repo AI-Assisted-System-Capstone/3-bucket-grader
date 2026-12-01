@@ -92,7 +92,11 @@ function PatternSummary({ pattern }: { pattern: Pattern }) {
         <ArrowRight size={15} />
       </div>
       <h3>{pattern.name}</h3>
-      <div className="muted">{pattern.event_count} reports in this theme</div>
+      {pattern.example && <p className="pattern-example">e.g. “{pattern.example}”</p>}
+      <div className="muted">
+        {pattern.area ? pattern.area + " · " : ""}
+        {pattern.event_count} reports in this theme
+      </div>
       {trend && (
         <p>
           <strong>{trend.current_count}</strong> in the week ending{" "}
@@ -292,6 +296,7 @@ export function Dashboard() {
       )}
       <div
         className="metrics dashboard-metrics"
+        data-tour="overview-cards"
         aria-label="Workspace totals"
         aria-busy={busy}
       >
@@ -329,7 +334,7 @@ export function Dashboard() {
         </div>
       )}
       <div className="dashboard-columns">
-        <section className="panel queue-panel" aria-labelledby="queue-heading">
+        <section className="panel queue-panel" aria-labelledby="queue-heading" data-tour="overview-queue">
           <div className="section-title">
             <div>
               <h2 id="queue-heading">
@@ -414,7 +419,7 @@ export function Dashboard() {
           )}
         </section>
         <aside className="dashboard-context" aria-label="Pattern context">
-          <section className="panel">
+          <section className="panel" data-tour="rising">
             <div className="section-title">
               <h2>Rising themes</h2>
               <Link to="/trends">

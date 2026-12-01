@@ -204,6 +204,9 @@ class ThemeResult(BaseModel):
     model_version: str
     created_at: str
     trend: Optional[TrendResult] = None
+    # Plain-language context (theme_labels.py): safety area and an example sentence.
+    area: Optional[str] = None
+    example: Optional[str] = None
 
 
 class DashboardPattern(ThemeResult):

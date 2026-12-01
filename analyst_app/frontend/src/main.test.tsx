@@ -617,11 +617,9 @@ describe("analyst UX regression checks", () => {
     await screen.findByText("Grade B2 – Near miss, caught on purpose");
     expect(screen.getByText("Event type: Medication error")).toBeTruthy();
     await screen.findByText(/Decision saved/);
-    expect(document.querySelector(".grade > strong")?.textContent).toBe("E");
+    // The AI's grade stays marked on the scale after the analyst's decision.
+    expect(document.querySelector(".sev-seg.current")?.textContent).toBe("E");
     expect(screen.getByText("Sample mode: not a real prediction")).toBeTruthy();
-    expect(
-      screen.getByText("How sure is the AI about each grade?").closest("details")?.open,
-    ).toBe(false);
   });
 
   it("flags a novel event in the worklist and explains it on the report", async () => {

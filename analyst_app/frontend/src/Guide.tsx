@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
-import { Download, ShieldCheck } from "lucide-react";
+import { Download, PlayCircle } from "lucide-react";
 import { Heading, useLoad } from "./main";
+import { useTour } from "./Tour";
 
 type SampleExport = { name: string; size: number };
 
@@ -24,147 +25,144 @@ function Step({
   );
 }
 
+const PAGES: [string, string, string][] = [
+  ["/", "Overview", "How many reports are waiting, how many to review first, new kinds of events and rising themes."],
+  ["/worklist", "Review queue", "Every report, most urgent first. Upload the day's MIDAS export here, or filter to one upload."],
+  ["/worklist", "Report page", "Open any report to read it, see the AI's suggestion and the reasons, similar earlier reports, and record your decision."],
+  ["/trends", "Themes & trends", "Reports grouped into areas and themes, counted by week or month. Click any number to read those reports."],
+  ["/medications", "Medications", "Drugs that come up unusually often in one location or service, and a map of drugs by department."],
+  ["/search", "Search reports", "Find reports by describing an event in your own words, with location, service and date filters."],
+];
+
+const WORDS: [string, React.ReactNode][] = [
+  ["Review first", "The AI thinks harm is possible, or the report mentions a death or cardiac arrest. Read these first."],
+  ["Review next", "Suggested grade D or higher, but below the review cutoff."],
+  ["Routine", "Suggested grade C or lower and below the review cutoff."],
+  ["Grade A–I", <>The harm scale used in MIDAS. <b>A–D</b>: no harm to the patient (A–B are unsafe conditions and near misses). <b>E–F</b>: temporary harm. <b>G–I</b>: permanent harm, near death or death.</>],
+  ["Chance of harm", "The AI's estimate that the patient was harmed (grade E or worse)."],
+  ["Why this score", "The words in the report that pushed the AI's harm score up or down."],
+  ["New kind of event", "Nothing reported in the past year reads like this report."],
+  ["Area and theme", "A theme is a group of reports describing the same kind of event. Areas, such as Medication or Falls, group related themes."],
+  ["Spike", "A boxed number: well above the weeks or months just before it."],
+  ["Reviewed", "You have recorded a decision. It does not mean the event is resolved."],
+];
+
 export function GuidePage() {
   const samples = useLoad<SampleExport[]>("/tutorial-exports");
+  const { start } = useTour();
   return (
     <>
       <Heading
         eyebrow="GUIDE"
-        title="How to use this app"
-        description="A ten-minute tour: the steps a safety analyst would take each morning, then what the hospital would run in practice."
+        title="How to use MIDAS"
+        description="Take the guided tour, or read the short version below."
       />
+      <section className="panel guide-tour">
+        <div>
+          <h2>Guided tour</h2>
+          <p>
+            About five minutes. It points out each part of the app, and you
+            upload a practice file and review one report along the way.
+          </p>
+        </div>
+        <button type="button" onClick={start}>
+          <PlayCircle size={18} /> Start the guided tour
+        </button>
+      </section>
+
       <section className="panel">
-        <h2>Try it yourself</h2>
+        <h2>Your daily routine</h2>
         <ol className="guide-steps">
-          <Step n={1} title="Download this morning's export">
+          <Step n={1} title="Upload the day's export">
             <p>
-              These MIDAS exports were held back from the workspace so you can
-              upload one as if it had just arrived. Each is an ordinary Excel
-              file of up to 500 reports. <b>Quick demo</b> has 20 reports and
-              is graded in under a minute; a full day takes about 10 minutes.
-            </p>
-            {samples.data?.length ? (
-              <div className="row">
-                {samples.data.map((f) => (
-                  <a
-                    key={f.name}
-                    className="button secondary"
-                    href={"/api/tutorial-exports/" + encodeURIComponent(f.name)}
-                    download
-                  >
-                    <Download size={15} /> {f.name.replace(/\.xlsx$/, "")}
-                  </a>
-                ))}
-              </div>
-            ) : (
-              <p className="muted">
-                No sample exports in this copy; use any MIDAS Excel export.
-              </p>
-            )}
-          </Step>
-          <Step n={2} title="Upload it">
-            <p>
-              Open the <Link to="/worklist?upload=1">Review queue</Link>, choose{" "}
-              <b>Upload MIDAS export</b> and pick the file. Each report is
-              graded for harm in a minute or two; reports already in the queue
-              are skipped.
+              In the <Link to="/worklist?upload=1">Review queue</Link>, choose{" "}
+              <b>Upload MIDAS export</b> and pick the Excel file. Reports are
+              graded in the background; ones already in the queue are skipped.
             </p>
           </Step>
-          <Step n={3} title="Review the top report">
+          <Step n={2} title="Work down Review first">
             <p>
-              The queue lists <b>Review first</b> reports at the top: the AI
-              thinks harm is possible, or the report mentions a death or
-              cardiac arrest. Open one, read what the reporter wrote, then look
-              at the AI's suggested grade, chance of harm and the words behind
-              it. Choose your own grade and event type and save; the AI's
-              suggestion is kept separately. <b>Next report in the queue</b>{" "}
-              takes you on.
+              The queue lists the most urgent reports at the top. Open one, read
+              it, and check the AI's suggested grade and the words behind it.
             </p>
           </Step>
-          <Step n={4} title="Check similar earlier reports">
+          <Step n={3} title="Record your decision">
             <p>
-              On the same page, <b>Similar earlier reports</b> lists past
-              reports describing a similar event and says why each matched
-              (same medication, event type, location, shared factors). A{" "}
-              <b>New kind of event</b> tag means nothing from the past year
-              reads like it.
+              Choose the grade and event type you think are right and press{" "}
+              <b>Save decision</b>, then <b>Next report in the queue</b>. The
+              AI's suggestion is kept separately.
             </p>
           </Step>
-          <Step n={5} title="Look for patterns">
+          <Step n={4} title="Look for patterns">
             <p>
-              <Link to="/trends">Themes &amp; trends</Link> groups similar
-              reports into themes. After an upload, open{" "}
-              <b>Update themes after uploading reports</b> at the bottom. Switch
-              between <b>Week</b> and <b>Month</b>, filter to one location or to
-              harmful events only; boxed numbers are spikes. Open a theme to see
-              its reports or <b>rename</b> it.
-            </p>
-          </Step>
-          <Step n={6} title="Medications and search">
-            <p>
-              <Link to="/medications">Medications</Link> shows drugs in safety
-              reports by department and flags one that is unusually common in a
-              department. <Link to="/search">Search reports</Link> finds reports
-              from a plain description, filtered by location, service and dates.
+              Check <Link to="/trends">Themes & trends</Link> and{" "}
+              <Link to="/medications">Medications</Link> for anything rising or
+              unusual. Click any number to read the reports behind it.
             </p>
           </Step>
         </ol>
       </section>
 
       <section className="panel">
-        <h2>How good is the grading?</h2>
-        <p>
-          On October 2024, a month the model never saw while it was built (8,312
-          reports, 403 with harm): it flagged <b>95.5%</b> of harmed patients
-          for review while flagging <b>12.1%</b> of reports, and flagged all 20
-          serious cases (grades G–I). Reports mentioning a death or cardiac
-          arrest always go to Review first, even when the model under-grades
-          them.
-        </p>
+        <h2>What each page is for</h2>
+        <dl className="guide-glossary">
+          {PAGES.map(([to, name, text]) => (
+            <div key={name}>
+              <dt>
+                <Link to={to}>{name}</Link>
+              </dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
       </section>
 
       <section className="panel">
-        <h2>
-          <ShieldCheck size={18} /> How the hospital would run it
-        </h2>
-        <p>
-          This online copy is a demonstration with the synthetic dataset only.
-          It is not on a HIPAA-compliant host and must never hold real reports.
-          In the hospital it would run like this:
+        <h2>Words you'll see</h2>
+        <dl className="guide-glossary">
+          {WORDS.map(([word, text]) => (
+            <div key={word}>
+              <dt>{word}</dt>
+              <dd>{text}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+
+      <section className="panel" data-tour="practice-files">
+        <h2>Practice files</h2>
+        <p className="muted">
+          Sample MIDAS exports to try an upload. <b>Quick demo</b> has 20
+          reports and is graded in under a minute.
         </p>
-        <ul className="guide-list">
-          <li>
-            <b>Inside the hospital.</b> One container on a server the hospital's
-            IT team manages, or in the hospital's own cloud account under its
-            HIPAA Business Associate Agreement. No report leaves that network:
-            every model runs on the server itself, with no outside AI service.
-          </li>
-          <li>
-            <b>Hospital sign-on.</b> Staff sign in with their hospital account;
-            roles decide who sees which units' reports. (This demo has one shared
-            password instead.)
-          </li>
-          <li>
-            <b>Data from MIDAS.</b> The daily export is uploaded as here, or
-            pulled on a schedule. Only intake fields are kept; review-time
-            notes are dropped.
-          </li>
-          <li>
-            <b>Records.</b> Every upload, AI result (with the model version that
-            produced it), decision and theme change is logged; the hospital's
-            encryption and backups apply.
-          </li>
-          <li>
-            <b>Trying it on real data first.</b> A separate container runs the
-            model on the hospital's own past reports and returns only totals
-            (counts under 11 hidden), so performance on real data can be checked
-            without moving any reports.
-          </li>
-          <li>
-            <b>Running cost.</b> One modest server (4 CPU cores, 16 GB memory);
-            no GPU and no per-report fees.
-          </li>
-        </ul>
+        {samples.data?.length ? (
+          <div className="row">
+            {samples.data.map((f) => (
+              <a
+                key={f.name}
+                className="button secondary"
+                href={"/api/tutorial-exports/" + encodeURIComponent(f.name)}
+                download
+                onClick={() => window.dispatchEvent(new Event("tour:downloaded"))}
+              >
+                <Download size={15} /> {f.name.replace(/\.xlsx$/, "")}
+              </a>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">No practice files here; use any MIDAS Excel export.</p>
+        )}
+      </section>
+
+      <section className="panel">
+        <h2>How far to trust the AI</h2>
+        <p>
+          Tested on a month of reports it never saw while being built, it sent
+          95.5% of reports where a patient was harmed to <b>Review first</b> and
+          missed none of the serious cases (grades G–I), while flagging about 1
+          report in 8. It will flag some reports with no harm and can miss a
+          few, so it sets the reading order; the decision is always yours.
+        </p>
       </section>
     </>
   );
