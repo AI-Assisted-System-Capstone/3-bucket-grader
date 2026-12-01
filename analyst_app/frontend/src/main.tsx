@@ -941,12 +941,10 @@ function Worklist() {
 }
 // How alike two narratives read, in words. Bands are on the MiniLM cosine
 // similarity the search ranks by; the number itself stays in the tooltip.
+/** A label only for matches that read almost the same; between two full
+ * reports the closest match is typically ~0.72, so most get none. */
 export function closeness(similarity: number) {
-  // Between two full reports the closest match is typically ~0.72.
-  if (similarity >= 0.8) return "Very similar";
-  if (similarity >= 0.7) return "Similar";
-  if (similarity >= 0.6) return "Somewhat similar";
-  return "Loosely related";
+  return similarity >= 0.8 ? "Very close match" : "";
 }
 function Matches({
   matches,
@@ -962,7 +960,7 @@ function Matches({
           <Link to={"/events/" + m.event_id}>
             <div className="match-head">
               <b>{m.source_event_id || "Matching report"}</b>
-              {historical && (
+              {historical && closeness(m.similarity) && (
                 <span
                   className="similarity"
                   title={`Text similarity ${m.similarity.toFixed(2)} (1.00 = identical wording)`}
