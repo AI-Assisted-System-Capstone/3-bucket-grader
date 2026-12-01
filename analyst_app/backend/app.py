@@ -93,7 +93,8 @@ def create_app(settings=None, encoder=None):
                 headers={"WWW-Authenticate": 'Basic realm="MIDAS demo", charset="UTF-8"'},
             )
         origin = request.headers.get("origin")
-        if origin and origin not in origins:
+        same_origin = origin and origin.split("://", 1)[-1] == request.headers.get("host")
+        if origin and origin not in origins and not same_origin:
             return JSONResponse({"detail": "Cross-origin access disabled"}, status_code=403)
         response = await call_next(request)
         response.headers["Cache-Control"] = "no-store"

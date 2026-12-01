@@ -2068,9 +2068,13 @@ export function App() {
         <div className="sidebar-bottom">
           <div>
             <span className="status-dot" />
-            Local workspace
+            {health.data?.demo_notice ? "Online demo" : "Local workspace"}
           </div>
-          <p>Reports stay on this device.</p>
+          <p>
+            {health.data?.demo_notice
+              ? "Synthetic reports only."
+              : "Reports stay on this device."}
+          </p>
           <div className="project-label">
             PENN STATE HEALTH
             <br />
@@ -2098,7 +2102,9 @@ export function App() {
                 ? "Sample mode: grades and event types are made-up examples, not AI predictions."
                 : Object.keys(health.data?.errors || {}).length
                   ? "Some local models are unavailable. Reports can still be saved and reviewed."
-                  : "AI suggestions are a starting point. You make the final call. Reports stay on this computer."}
+                  : health.data?.demo_notice
+                    ? "AI suggestions are a starting point. You make the final call."
+                    : "AI suggestions are a starting point. You make the final call. Reports stay on this computer."}
           <button
             className="icon-button"
             onClick={() => setTick(tick + 1)}

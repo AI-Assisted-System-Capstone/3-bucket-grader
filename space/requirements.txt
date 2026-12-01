@@ -1,0 +1,19 @@
+# The versions the local app runs with (all three models verified).
+# scikit-learn must match the version that saved severity_model/*.joblib.
+numpy==1.26.4
+pandas==2.2.2
+pyarrow==17.0.0
+scikit-learn==1.5.1
+scipy==1.17.1
+joblib==1.6.0
+transformers==5.22.1
+tokenizers==0.23.3
+safetensors==0.8.0
+sentence-transformers==6.2.0
+fastapi==0.119.1
+starlette==0.48.0
+uvicorn==0.35.0
+pydantic==2.14.2
+openpyxl==3.1.5
+defusedxml==0.7.1
+huggingface_hub==2.4.0

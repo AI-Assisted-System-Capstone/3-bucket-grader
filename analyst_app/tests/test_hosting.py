@@ -41,6 +41,12 @@ class HostingTests(unittest.TestCase):
         self.assertNotEqual(c.post("/api/search", json=body, headers={"origin": "https://demo.example.org"}).status_code, 403)
         self.assertEqual(c.post("/api/search", json=body, headers={"origin": "https://evil.example"}).status_code, 403)
 
+    def test_same_origin_requests_pass_on_any_port(self):
+        c = self.client()
+        c.base_url = "http://127.0.0.1:7861"
+        same = c.get("/api/health", headers={"origin": "http://127.0.0.1:7861", "host": "127.0.0.1:7861"})
+        self.assertEqual(same.status_code, 200)
+
 
 class TutorialExportTests(unittest.TestCase):
     def test_lists_and_serves_only_files_in_the_folder(self):
