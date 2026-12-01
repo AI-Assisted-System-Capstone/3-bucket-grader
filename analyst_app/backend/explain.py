@@ -113,9 +113,9 @@ def link_reasons(source, match, source_event_type="", match_event_type=""):
     if _same(source_event_type, match_event_type):
         reasons.append("Same suggested event type: " + _label(source_event_type))
     if _same(source.get("location_name"), match.get("location_name")):
-        reasons.append("Same location: " + match["location_name"])
+        reasons.append("Same location: " + proper_name(match["location_name"]))
     if _same(source.get("encounter_service"), match.get("encounter_service")):
-        reasons.append("Same service: " + match["encounter_service"])
+        reasons.append("Same service: " + proper_name(match["encounter_service"]))
     factors = [
         f
         for f in contributing_factors(source.get("event_comments"))
@@ -141,7 +141,7 @@ def searchable(record):
 
 def snippet(text, limit=180):
     text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
+    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
 
 
 def enrich_matches(matches, source, db, source_event_type=""):
@@ -166,3 +166,22 @@ def enrich_matches(matches, source, db, source_event_type=""):
             )
         )
     return enriched
+
+
+_ACRONYMS = {"ED", "ENT", "GI", "GYN", "HVI", "ICU", "IV", "MG", "MICU", "NCCU", "NICU",
+             "OB", "OR", "PACU", "PCU", "PICU", "PSCI", "SICU", "SIMCU", "MIMCU", "PIMCU"}
+
+
+def proper_name(name):
+    """All-capitals names ("INTERNAL MEDICINE") in normal case for display;
+    mixed-case names are left as written."""
+    name = str(name or "")
+    if name != name.upper() or not re.search(r"[A-Z]{4}", name):
+        return name
+    parts = re.split(r"(\s+|/|-)", name.lower())
+    return "".join(
+        p.upper() if p.upper() in _ACRONYMS
+        else p if p in {"and", "of", "the", "for", "in"}
+        else p[:1].upper() + p[1:]
+        for p in parts
+    )

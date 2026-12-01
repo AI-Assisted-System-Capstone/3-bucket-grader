@@ -103,7 +103,7 @@ def example_for(keywords, texts, limit=140):
     if best is None:
         return None
     sentence = best[1]
-    return sentence if len(sentence) <= limit else sentence[: limit - 3].rsplit(" ", 1)[0] + "…"
+    return sentence if len(sentence) <= limit else sentence[: limit - 3].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
 
 
 _cache = {}

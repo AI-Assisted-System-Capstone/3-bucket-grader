@@ -14,7 +14,9 @@ import {
   Upload,
 } from "lucide-react";
 import { TIER_HELP, TIER_NAMES, TREND_WORDS, gradeText } from "./labels";
+import { themeName } from "./format";
 import type { DashboardData, DashboardReport, Pattern } from "./types";
+import { RisingBriefing } from "./Insights";
 
 function useOverview() {
   const [data, setData] = useState<DashboardData | null>(null);
@@ -91,7 +93,7 @@ function PatternSummary({ pattern }: { pattern: Pattern }) {
         <span className={"tag " + (trend?.status || "")}>{status}</span>
         <ArrowRight size={15} />
       </div>
-      <h3>{pattern.name}</h3>
+      <h3>{themeName(pattern.name)}</h3>
       {pattern.example && <p className="pattern-example">e.g. “{pattern.example}”</p>}
       <div className="muted">
         {pattern.area ? pattern.area + " · " : ""}
@@ -240,7 +242,6 @@ export function Dashboard() {
     <div className="dashboard">
       <div className="heading">
         <div>
-          <div className="eyebrow">OVERVIEW</div>
           <h1>Safety reports</h1>
           <p>
             Upload the day's MIDAS export, then work down the review queue: the
@@ -274,7 +275,7 @@ export function Dashboard() {
             <time dateTime={data.generated_at}>
               {new Date(data.generated_at).toLocaleString()}
             </time>{" "}
-            · refresh manually
+            · Refresh to update
           </span>
         )}
       </div>
@@ -386,7 +387,7 @@ export function Dashboard() {
               <Queue events={reports} />
               <div className="queue-caption">
                 Showing {reports.length} of{" "}
-                {view === "queue" ? data.unreviewed_count : data.event_count}{" "}
+                {(view === "queue" ? data.unreviewed_count : data.event_count).toLocaleString()}{" "}
                 reports. Open the review queue for the full list.
               </div>
             </>
@@ -427,8 +428,8 @@ export function Dashboard() {
               </Link>
             </div>
             <p className="muted">
-              Hospital-wide, last full week. Groups of similar reports, rising
-              ones first; a theme shows what is reported, not why.
+              Themes that came up more than usual last week, biggest jump
+              first.
             </p>
             {stalePatterns && (
               <div className="stale-note">
@@ -440,10 +441,8 @@ export function Dashboard() {
               <p className="muted">
                 {busy ? "Loading patterns…" : "Patterns unavailable."}
               </p>
-            ) : patterns.length ? (
-              patterns.map((p) => (
-                <PatternSummary key={p.theme_id} pattern={p} />
-              ))
+            ) : data.patterns.length ? (
+              <RisingBriefing patterns={data.patterns} compact />
             ) : (
               <div className="pattern-empty">
                 <p>No themes yet. Analyze reports, then rebuild patterns.</p>
@@ -463,11 +462,6 @@ export function Dashboard() {
           </Link>
         </aside>
       </div>
-      <p className="footnote">
-        AI suggestions are a starting point; the analyst makes the decision.
-        “Reviewed” means a decision was recorded, not that the event is
-        resolved.
-      </p>
     </div>
   );
 }

@@ -31,6 +31,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
+import { drugName, properName, themeName } from "./format";
 import type {
   AI,
   Batch,
@@ -53,7 +54,7 @@ import {
   eventTypeName,
   gradeText,
 } from "./labels";
-import { MedicationsPage, ThemeTrendsPanel } from "./Insights";
+import { MedicationsPage, RisingBriefing, ThemeTrendsPanel } from "./Insights";
 import { GuidePage } from "./Guide";
 import { TourProvider } from "./Tour";
 import "./styles.css";
@@ -160,7 +161,7 @@ const change = (t: Trend) =>
       : t.current_count < t.baseline_count
         ? "Down from usual"
         : "Same as usual"
-    : `${t.percent_change! >= 0 ? "+" : ""}${t.percent_change!.toFixed(0)}% vs usual`;
+    : `${t.percent_change! >= 0 ? "+" : ""}${t.percent_change!.toFixed(0)}% compared with a usual week`;
 export function ErrorNote({ text }: { text: string }) {
   return text ? (
     <div role="alert" className="error">
@@ -183,7 +184,7 @@ export function Heading({
   description,
   action,
 }: {
-  eyebrow: string;
+  eyebrow?: string;
   title: string;
   description: string;
   action?: React.ReactNode;
@@ -191,7 +192,7 @@ export function Heading({
   return (
     <div className="heading">
       <div>
-        <div className="eyebrow">{eyebrow}</div>
+        {eyebrow && <div className="eyebrow">{eyebrow}</div>}
         <h1>{title}</h1>
         <p>{description}</p>
       </div>
@@ -285,7 +286,7 @@ function PatternCard({ pattern }: { pattern: Pattern }) {
           {t ? TREND_WORDS[t.status] : "Not enough history"}
         </Tag>
       </div>
-      <h3>{pattern.name}</h3>
+      <h3>{themeName(pattern.name)}</h3>
       {pattern.example && (
         <p className="pattern-example">e.g. “{pattern.example}”</p>
       )}
@@ -598,7 +599,6 @@ function Worklist() {
   return (
     <>
       <Heading
-        eyebrow="REVIEW QUEUE"
         title="Review queue"
         description="Work from the top: open a report, read it, check the AI's suggestion and record your decision. Reports most likely to involve harm are listed first."
         action={
@@ -665,7 +665,7 @@ function Worklist() {
           </div>
         </form>
       )}
-      <div className="worklist-toolbar">
+      <div className="worklist-toolbar queue-filters">
         {(!!history.data?.length || batchId) && (
           <label className="inline">
             Uploaded file
@@ -729,7 +729,7 @@ function Worklist() {
               >
                 <option value="">All locations</option>
                 {filterOptions.data?.locations.map((v) => (
-                  <option key={v}>{v}</option>
+                  <option key={v} value={v}>{properName(v)}</option>
                 ))}
               </select>
             </label>
@@ -741,7 +741,7 @@ function Worklist() {
               >
                 <option value="">All services</option>
                 {filterOptions.data?.services.map((v) => (
-                  <option key={v}>{v}</option>
+                  <option key={v} value={v}>{properName(v)}</option>
                 ))}
               </select>
             </label>
@@ -765,11 +765,14 @@ function Worklist() {
                 onChange={(e) => setFilter("to", e.target.value)}
               />
             </label>
-            {(filter !== "all" || Object.keys(extra).length > 0) && (
-              <button type="button" className="link-button" onClick={() => setParams({})}>
-                Clear filters
-              </button>
-            )}
+            <button
+              type="button"
+              className="secondary compact clear-filters"
+              disabled={filter === "all" && !Object.keys(extra).length}
+              onClick={() => setParams({})}
+            >
+              Clear filters
+            </button>
           </>
         )}
       </div>
@@ -913,7 +916,7 @@ function Worklist() {
       )}
       <div className="pagination">
         <span>
-          {events.data?.total ?? "—"} reports · showing{" "}
+          {events.data?.total?.toLocaleString() ?? "—"} reports · Showing{" "}
           {events.data?.items.length ? offset + 1 : 0}–
           {events.data?.items.length ? offset + events.data.items.length : 0}
         </span>
@@ -970,7 +973,7 @@ function Matches({
               )}
             </div>
             <small>
-              {[m.event_date, m.location_name, m.encounter_service]
+              {[m.event_date, m.location_name, properName(m.encounter_service)]
                 .filter(Boolean)
                 .join(" · ")}
               {m.grade ? ` · AI grade ${m.grade}` : ""}
@@ -1058,7 +1061,7 @@ function ReportGlance({ r, a }: { r: Event; a: AI | null }) {
       <div className="glance-item">
         <small>Where</small>
         <b>{r.location_name || "Not supplied"}</b>
-        {r.encounter_service && <span className="muted">{r.encounter_service}</span>}
+        {r.encounter_service && <span className="muted">{properName(r.encounter_service)}</span>}
       </div>
       <div className="glance-item">
         <small>When</small>
@@ -1070,7 +1073,7 @@ function ReportGlance({ r, a }: { r: Event; a: AI | null }) {
           Medications mentioned
         </small>
         <div className="row">
-          {meds.length ? meds.map((m) => <Tag key={m}>{m}</Tag>) : <span className="muted">None</span>}
+          {meds.length ? meds.map((m) => <Tag key={m}>{drugName(m)}</Tag>) : <span className="muted">None</span>}
         </div>
       </div>
       <div className="glance-item">
@@ -1215,7 +1218,7 @@ function EventDetail() {
         </Link>
       )}
       <Heading
-        eyebrow="EVENT REVIEW"
+        eyebrow="Safety report"
         title={
           r?.event_id ||
           (report.error ? "Report unavailable" : "Loading report…")
@@ -1274,7 +1277,7 @@ function EventDetail() {
                   ["Date received", r.date_received],
                   ["Location", r.location_name],
                   ["Location code", r.location_code],
-                  ["Service", r.encounter_service],
+                  ["Service", properName(r.encounter_service)],
                   ["Facility", r.facility],
                   ["Age at encounter", r.age_at_encounter?.toString() || ""],
                   [
@@ -1618,9 +1621,9 @@ function EventDetail() {
                     key={m.theme_id}
                   >
                     <Layers3 size={16} />
-                    {m.label}
+                    {themeName(m.label)}
                     <span className="muted">
-                      {m.membership_score >= 0.85 ? "strong fit" : "fits"}
+                      {m.membership_score >= 0.85 ? "Strong fit" : "Fits"}
                     </span>
                     {status && <Tag kind={status}>{TREND_WORDS[status]}</Tag>}
                   </Link>
@@ -1687,8 +1690,7 @@ function Distribution({
   );
 }
 function Trends() {
-  const [showAllCards, setShowAllCards] = useState(false),
-    [area, setArea] = useState("");
+
   const [tick, setTick] = useState(0),
     [notice, setNotice] = useState(""),
     [error, setError] = useState(""),
@@ -1712,7 +1714,6 @@ function Trends() {
   return (
     <>
       <Heading
-        eyebrow="THEMES"
         title="Themes & trends"
         description="Reports that describe similar events are grouped into themes. See how often each theme comes up, and which ones are rising."
         action={
@@ -1749,55 +1750,15 @@ function Trends() {
       <ThemeTrendsPanel />
       {patterns.loading && <Loading text="Loading themes…" />}
       {patterns.data && !!patterns.data.length && (
-        <div className="section-title">
-          <h2>
-            {showAllCards
-              ? "All themes (hospital-wide, last full week)"
-              : "Rising themes and the largest steady ones (hospital-wide, last full week)"}
-          </h2>
-          <span className="muted">{patterns.data.length} themes in total</span>
-        </div>
-      )}
-      {patterns.data && !!patterns.data.length && (
-        <div className="area-chips" role="group" aria-label="Show themes in one area">
-          {["", ...Array.from(new Set(patterns.data.map((p) => p.area || "Other")))
-            .sort((a, b) =>
-              patterns.data!.filter((p) => (p.area || "Other") === b).length -
-              patterns.data!.filter((p) => (p.area || "Other") === a).length)].map((a) => (
-            <button
-              key={a || "all"}
-              type="button"
-              className="secondary compact"
-              aria-pressed={area === a}
-              onClick={() => setArea(a)}
-            >
-              {a || "All areas"}
-              {a && ` (${patterns.data!.filter((p) => (p.area || "Other") === a).length})`}
-            </button>
-          ))}
-        </div>
-      )}
-      <div className="pattern-grid">
-        {patterns.data
-          ?.filter((p) => !area || (p.area || "Other") === area)
-          .sort(patternOrder)
-          .filter(
-            (p, i) =>
-              showAllCards || i < 6 || (p.trend && p.trend.status !== "stable"),
-          )
-          .map((p) => (
-            <PatternCard key={p.theme_id} pattern={p} />
-          ))}
-      </div>
-      {patterns.data && patterns.data.length > 6 && (
-        <button
-          className="secondary"
-          onClick={() => setShowAllCards(!showAllCards)}
-        >
-          {showAllCards
-            ? "Show fewer themes"
-            : `Show all ${patterns.data.length} themes`}
-        </button>
+        <section className="panel" data-tour="rising-briefing">
+          <div className="section-title">
+            <h2>Rising this week</h2>
+            <span className="muted">
+              All {patterns.data.length} themes are in the table above
+            </span>
+          </div>
+          <RisingBriefing patterns={patterns.data} />
+        </section>
       )}
       {patterns.data?.length === 0 && (
         <Empty text="No themes yet. Upload reports, then choose Update themes below." />
@@ -1856,9 +1817,8 @@ function TrendDetail() {
         ← All themes
       </Link>
       <Heading
-        eyebrow="THEME"
         title={
-          p?.name ||
+          (p?.name && themeName(p.name)) ||
           (pattern.error ? "Pattern unavailable" : "Loading pattern…")
         }
         description="Reports that describe similar events. A report can belong to more than one theme."
@@ -1997,6 +1957,20 @@ function TrendDetail() {
     </>
   );
 }
+const SEARCH_EXAMPLES = [
+  "Insulin given twice, blood sugar dropped",
+  "Patient fell getting out of bed",
+  "Wrong patient label on a blood sample",
+  "Infusion pump alarm during handoff",
+];
+
+const longDate = (iso: string) =>
+  new Date(iso + "T00:00:00").toLocaleDateString(undefined, {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  });
+
 function SearchPage() {
   const [query, setQuery] = useState(""),
     [n, setN] = useState(10),
@@ -2009,16 +1983,15 @@ function SearchPage() {
     [error, setError] = useState("");
   const options = useLoad<FilterOptions>("/filters");
   const clear = () => setMatches(null);
-  async function search(e: React.FormEvent) {
-    e.preventDefault();
-    if (busy) return;
+  async function run(text: string) {
+    if (busy || text.trim().length < 3) return;
     setBusy(true);
     setError("");
     setMatches(null);
     try {
       setMatches(
         await api("/search", {
-          query,
+          query: text,
           top_n: n,
           location_name: location,
           encounter_service: service,
@@ -2032,31 +2005,58 @@ function SearchPage() {
       setBusy(false);
     }
   }
+  function search(e: React.FormEvent) {
+    e.preventDefault();
+    run(query);
+  }
   const o = options.data;
+  const filtered = !!(location || service || dateFrom || dateTo);
   return (
     <>
       <Heading
-        eyebrow="SEARCH"
         title="Search reports"
-        description="Describe an event in your own words. Reports that describe something similar come first, even if they use different words."
+        description="Describe an event in your own words. Reports describing something similar are listed first, even when they use different words."
       />
-      <section className="panel search-panel" data-tour="search">
-        <form onSubmit={search} className="form" aria-busy={busy}>
+      <section className="panel search-hero" data-tour="search">
+        <form onSubmit={search} aria-busy={busy}>
           <fieldset disabled={busy}>
-            <label>
+            <label className="search-label" htmlFor="search-query">
               What happened?
-              <textarea
+            </label>
+            <div className="search-bar">
+              <Search size={20} className="search-icon" aria-hidden="true" />
+              <input
+                id="search-query"
+                type="text"
                 required
                 minLength={3}
+                autoComplete="off"
                 value={query}
                 onChange={(e) => {
                   setQuery(e.target.value);
                   clear();
                 }}
-                placeholder="e.g. insulin given to the wrong patient, or: infusion pump alarm during handoff"
+                placeholder="Describe the event, for example: insulin given to the wrong patient"
               />
-            </label>
-            <div className="filter-row">
+              <button>{busy ? "Searching…" : "Search"}</button>
+            </div>
+            <div className="search-examples">
+              <span>Try:</span>
+              {SEARCH_EXAMPLES.map((x) => (
+                <button
+                  type="button"
+                  key={x}
+                  className="example-chip"
+                  onClick={() => {
+                    setQuery(x);
+                    run(x);
+                  }}
+                >
+                  {x}
+                </button>
+              ))}
+            </div>
+            <div className="search-filters">
               <label>
                 Location
                 <select
@@ -2068,7 +2068,7 @@ function SearchPage() {
                 >
                   <option value="">All locations</option>
                   {o?.locations.map((v) => (
-                    <option key={v}>{v}</option>
+                    <option key={v} value={v}>{properName(v)}</option>
                   ))}
                 </select>
               </label>
@@ -2083,7 +2083,7 @@ function SearchPage() {
                 >
                   <option value="">All services</option>
                   {o?.services.map((v) => (
-                    <option key={v}>{v}</option>
+                    <option key={v} value={v}>{properName(v)}</option>
                   ))}
                 </select>
               </label>
@@ -2129,35 +2129,47 @@ function SearchPage() {
                   ))}
                 </select>
               </label>
-              <button disabled={busy}>
-                <Search size={16} />
-                {busy ? "Searching…" : "Search"}
-              </button>
+              {filtered && (
+                <button
+                  type="button"
+                  className="link-button"
+                  onClick={() => {
+                    setLocation("");
+                    setService("");
+                    setDateFrom("");
+                    setDateTo("");
+                    clear();
+                  }}
+                >
+                  Clear filters
+                </button>
+              )}
             </div>
-            {o?.date_min && (
-              <p className="muted">
-                Reports in this workspace run from {o.date_min} to {o.date_max}.
+            {o?.date_min && o.date_max && (
+              <p className="search-range">
+                Searching {longDate(o.date_min)} to {longDate(o.date_max)}.
               </p>
             )}
           </fieldset>
         </form>
         <ErrorNote text={error || options.error} />
-        {busy && <Loading text="Searching reports…" />}
-        {matches && (
-          <section aria-label="Search results">
-            <div role="status">
-              <h2>
-                {matches.length} closest {matches.length === 1 ? "report" : "reports"}
-              </h2>
-            </div>
-            <p className="muted">
-              Closest first. A close match describes a similar event; it does
-              not mean the events share a cause.
-            </p>
-            <Matches matches={matches} historical={false} />
-          </section>
-        )}
       </section>
+      {busy && <Loading text="Searching reports…" />}
+      {matches && (
+        <section className="panel" aria-label="Search results">
+          <div className="section-title" role="status">
+            <h2>
+              {matches.length} closest {matches.length === 1 ? "report" : "reports"}
+            </h2>
+            <span className="muted">Closest first</span>
+          </div>
+          <p className="muted">
+            A close match describes a similar event; it does not mean the events
+            share a cause.
+          </p>
+          <Matches matches={matches} historical={false} />
+        </section>
+      )}
     </>
   );
 }

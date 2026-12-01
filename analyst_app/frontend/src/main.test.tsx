@@ -163,9 +163,10 @@ describe("analyst UX regression checks", () => {
     open("/dashboard");
     await screen.findByText(/Sample mode: grades and event types are made-up examples/);
     await screen.findByRole("link", { name: record.event_id });
-    const cards = document.querySelectorAll(".dashboard-pattern");
-    expect(cards[0].textContent).toContain("emerging theme");
-    expect(cards[1].textContent).toContain("stable theme");
+    // Only themes above their usual level are listed, biggest jump first.
+    const rows = document.querySelectorAll(".rising-row");
+    expect(rows[0].textContent).toMatch(/emerging theme/i);
+    expect(document.body.textContent).not.toMatch(/stable theme/i);
     expect(document.querySelectorAll(".metric.attention")).toHaveLength(1);
     expect(
       screen

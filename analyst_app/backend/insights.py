@@ -157,7 +157,7 @@ def theme_trends(snapshot, settings, period="week", location="", service="", sev
 
 def _excerpt(text, limit=260):
     text = " ".join(str(text or "").split())
-    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + "…"
+    return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0].rstrip(".,;:") + "…"
 
 
 def cell_reports(snapshot, period, start, location="", service="", severity="",
@@ -256,7 +256,7 @@ def medication_table(snapshot, group="location", severity="", min_count=3, ratio
         medication_report_count=total,
         departments=departments,
         overall=[dict(medication=n, count=c) for n, c in overall.most_common()],
-        rule=f"Flagged when a drug's share of this department's medication reports is at least {ratio:g}x its share everywhere, with {min_count}+ reports.",
+        rule=f"Flagged when a drug's share of a department's medication reports is at least {ratio:g} times its hospital-wide share, with {min_count} or more reports.",
     )
 
 

@@ -1,7 +1,8 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowRight, ChevronDown, ChevronRight, X } from "lucide-react";
-import type { CellReport, FilterOptions, MedicationTable, ThemeTrends } from "./types";
+import { drugName, properName, themeName } from "./format";
+import type { CellReport, FilterOptions, MedicationTable, Pattern, ThemeTrends } from "./types";
 import { gradeText } from "./labels";
 import { ErrorNote, Heading, Loading, Tag, useLoad } from "./main";
 
@@ -60,6 +61,14 @@ function shade(count: number, max: number) {
   if (!count) return "transparent";
   const strength = 0.12 + 0.6 * (count / Math.max(max, 1));
   return `rgba(18, 102, 116, ${strength.toFixed(2)})`;
+}
+
+/** Background and text colour for a count cell, readable at every shade:
+ * white text on the darker cells; spikes get a light amber background. */
+function cellStyle(count: number, max: number, spike = false): React.CSSProperties {
+  if (spike) return { background: "var(--amber-bg)", color: "var(--amber)" };
+  const dark = 0.12 + 0.6 * (count / Math.max(max, 1)) >= 0.58;
+  return { background: shade(count, max), color: dark ? "#fff" : "var(--ink)" };
 }
 
 type CellPick = {
@@ -201,7 +210,7 @@ function Cells({
               <button
                 type="button"
                 className="cell-button"
-                style={{ background: shade(c, max) }}
+                style={cellStyle(c, max, spike)}
                 onClick={() => onPick(periods[i], c)}
                 title={
                   (spike
@@ -210,7 +219,7 @@ function Cells({
                   "Click to see them."
                 }
               >
-                {c}
+                {c.toLocaleString()}
               </button>
             )}
           </td>
@@ -275,7 +284,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
           <select value={location} onChange={(e) => setLocation(e.target.value)}>
             <option value="">All locations</option>
             {options.data?.locations.map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>{properName(v)}</option>
             ))}
           </select>
         </label>
@@ -284,7 +293,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
           <select value={service} onChange={(e) => setService(e.target.value)}>
             <option value="">All services</option>
             {options.data?.services.map((v) => (
-              <option key={v}>{v}</option>
+              <option key={v} value={v}>{properName(v)}</option>
             ))}
           </select>
         </label>
@@ -309,7 +318,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
           <p className="muted">
             {themeId
               ? `Each number is how many of this theme's reports came in that ${period}. `
-              : `${d.report_count} reports, grouped into areas; open an area to see its themes. Each number is how many reports came in that ${period}. `}
+              : `Each number is how many reports came in that ${period}. `}
             <b>Click a number to see those reports.</b> A{" "}
             <b className="spike-word">boxed number</b> is a spike: well above
             the {period}s just before it.
@@ -349,9 +358,9 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
                         max={themeMax}
                         period={period}
                         periods={d.periods}
-                        onPick={choose(r.name, { theme_id: r.theme_id })}
+                        onPick={choose(themeName(r.name), { theme_id: r.theme_id })}
                       />
-                      <td>{r.total}</td>
+                      <td>{r.total.toLocaleString()}</td>
                     </tr>
                   ))}
                 {!themeId && (
@@ -365,7 +374,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
                       periods={d.periods}
                       onPick={choose("All reports", { row: "all" })}
                     />
-                    <td>{d.report_count}</td>
+                    <td>{d.report_count.toLocaleString()}</td>
                   </tr>
                 )}
                 {!themeId &&
@@ -397,13 +406,13 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
                             periods={d.periods}
                             onPick={choose(a.area, { area: a.area })}
                           />
-                          <td>{a.total}</td>
+                          <td>{a.total.toLocaleString()}</td>
                         </tr>
                         {open[a.area] &&
                           shown.map((r) => (
                             <tr key={r.theme_id} className="area-theme-row">
                               <th scope="row">
-                                <Link to={"/trends/" + r.theme_id}>{r.name}</Link>
+                                <Link to={"/trends/" + r.theme_id}>{themeName(r.name)}</Link>
                                 {r.example && <small className="theme-example">e.g. “{r.example}”</small>}
                               </th>
                               <Cells
@@ -412,9 +421,9 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
                                 max={themeMax}
                                 period={period}
                                 periods={d.periods}
-                                onPick={choose(r.name, { theme_id: r.theme_id })}
+                                onPick={choose(themeName(r.name), { theme_id: r.theme_id })}
                               />
-                              <td>{r.total}</td>
+                              <td>{r.total.toLocaleString()}</td>
                             </tr>
                           ))}
                         {open[a.area] && themes.length > AREA_THEMES_SHOWN && (
@@ -507,7 +516,6 @@ export function MedicationsPage() {
   return (
     <>
       <Heading
-        eyebrow="MEDICATIONS"
         title="Medications by department"
         description="Which drugs come up in safety reports, and where a drug comes up much more often than elsewhere. Click any number to read those reports."
       />
@@ -540,7 +548,7 @@ export function MedicationsPage() {
         {data.loading && <Loading text="Counting medications…" />}
         {d && (
           <p className="muted">
-            {d.medication_report_count} medication mentions across{" "}
+            {d.medication_report_count.toLocaleString()} medication mentions across{" "}
             {d.departments.length} {noun}s{harmWord ? ` (${harmWord})` : ""}.
           </p>
         )}
@@ -550,13 +558,14 @@ export function MedicationsPage() {
         <section className="panel" data-tour="med-findings">
           <div className="section-title">
             <h2>What stands out</h2>
-            <span className="muted">{findings.length} unusual drug–{noun} pairs</span>
+            <span className="muted">{findings.length} findings</span>
           </div>
           <p className="muted">
-            A drug is listed when its share of a {noun}'s medication reports is at
-            least twice its share everywhere, with 3 or more reports. It shows
-            where to look, not proof of a problem: counts also depend on how much
-            each unit orders and reports.
+            Drugs that make up a much larger share of a {noun}'s medication
+            reports than they do across the hospital (at least twice the
+            hospital-wide share, with 3 or more reports). This shows where to
+            look, not proof of a problem: counts also depend on how much each
+            unit orders and reports. Click a row to read the reports.
           </p>
           {!findings.length ? (
             <p className="muted">No drug is unusually common in any {noun}.</p>
@@ -567,8 +576,18 @@ export function MedicationsPage() {
                   <th scope="col">Drug</th>
                   <th scope="col">{noun === "location" ? "Location" : "Service"}</th>
                   <th scope="col" className="num">Reports</th>
-                  <th scope="col">Share of this {noun}'s drug reports vs everywhere</th>
-                  <th scope="col" className="num">AI suggests harm</th>
+                  <th scope="col" className="num" title={`Share of all medication mentions in this ${noun}'s reports`}>
+                    Share in this {noun}
+                  </th>
+                  <th scope="col" className="num" title="Share of all medication mentions across the hospital">
+                    Hospital-wide share
+                  </th>
+                  <th scope="col" className="num" title="Share in this department divided by the hospital-wide share">
+                    Times more common
+                  </th>
+                  <th scope="col" className="num" title="Reports the AI grades E–I">
+                    AI-suggested harm
+                  </th>
                 </tr>
               </thead>
               <tbody>
@@ -583,19 +602,12 @@ export function MedicationsPage() {
                       setPick({ medication: f.medication, department: f.department, count: f.count })
                     }
                   >
-                    <td><b>{f.medication}</b></td>
-                    <td>{f.department}</td>
+                    <td><b>{drugName(f.medication)}</b></td>
+                    <td>{properName(f.department)}</td>
                     <td className="num">{f.count}</td>
-                    <td>
-                      <div className="share-bars" title={`${sharePct(f.share)} here vs ${sharePct(f.overall_share)} everywhere`}>
-                        <span className="here" style={{ width: Math.min(100, f.share * 200) + "%" }} />
-                        <span className="everywhere" style={{ width: Math.min(100, f.overall_share * 200) + "%" }} />
-                      </div>
-                      <small>
-                        {sharePct(f.share)} here vs {sharePct(f.overall_share)} everywhere ·{" "}
-                        <b>{f.ratio.toFixed(1)}×</b>
-                      </small>
-                    </td>
+                    <td className="num">{sharePct(f.share)}</td>
+                    <td className="num">{sharePct(f.overall_share)}</td>
+                    <td className="num"><b className="ratio">{f.ratio.toFixed(1)}×</b></td>
                     <td className="num">{f.harm_count}</td>
                   </tr>
                 ))}
@@ -636,7 +648,7 @@ export function MedicationsPage() {
                   <th scope="col">{noun === "location" ? "Location" : "Service"}</th>
                   {drugs.map((m) => (
                     <th scope="col" key={m} className="drug-col">
-                      <span>{m}</span>
+                      <span>{drugName(m)}</span>
                     </th>
                   ))}
                   <th scope="col">All drugs</th>
@@ -660,11 +672,11 @@ export function MedicationsPage() {
                       </td>
                     );
                   })}
-                  <td>{d.medication_report_count}</td>
+                  <td>{d.medication_report_count.toLocaleString()}</td>
                 </tr>
                 {depts.map((dept) => (
                   <tr key={dept.name}>
-                    <th scope="row">{dept.name}</th>
+                    <th scope="row">{properName(dept.name)}</th>
                     {drugs.map((m) => {
                       const row = dept.medications.find((x) => x.medication === m);
                       const c = row?.count || 0;
@@ -674,7 +686,7 @@ export function MedicationsPage() {
                             <button
                               type="button"
                               className="cell-button"
-                              style={{ background: shade(c, cellMax) }}
+                              style={cellStyle(c, cellMax, !!row?.unusual)}
                               onClick={() => setPick({ medication: m, department: dept.name, count: c })}
                               title={
                                 `${c} reports mention ${m} in ${dept.name}` +
@@ -704,7 +716,7 @@ export function MedicationsPage() {
       )}
       {pick && (
         <ReportsPopup
-          title={pick.department ? `${pick.medication} in ${pick.department}` : pick.medication}
+          title={pick.department ? `${drugName(pick.medication)} in ${properName(pick.department)}` : drugName(pick.medication)}
           subtitle={`${pick.count} ${pick.count === 1 ? "report" : "reports"}` + (harmWord ? ` · ${harmWord}` : "")}
           path={
             "/medications/reports?" +
@@ -714,5 +726,103 @@ export function MedicationsPage() {
         />
       )}
     </>
+  );
+}
+
+/** Themes that came up more than usual last week, biggest jump first, each
+ * with usual vs last week drawn as two dots and a link to those reports. */
+export function RisingBriefing({
+  patterns,
+  compact = false,
+}: {
+  patterns: Pattern[];
+  compact?: boolean;
+}) {
+  const [showAll, setShowAll] = useState(false),
+    [pick, setPick] = useState<Pattern | null>(null);
+  const rising = patterns
+    .filter((p) => p.trend && p.trend.status !== "stable" && p.trend.current_count > p.trend.baseline_count)
+    .sort(
+      (a, b) =>
+        b.trend!.current_count - b.trend!.baseline_count - (a.trend!.current_count - a.trend!.baseline_count),
+    );
+  const limit = compact ? 3 : 6;
+  const shown = showAll ? rising : rising.slice(0, limit);
+  const scale = Math.max(1, ...shown.map((p) => p.trend!.current_count));
+  const t0 = rising[0]?.trend;
+  const week = t0
+    ? `${label(t0.period_start, "week")} – ${label(t0.period_end, "week")}`
+    : "";
+  if (!rising.length)
+    return <p className="muted">No theme came up more than usual last week.</p>;
+  return (
+    <div className={"rising" + (compact ? " compact" : "")}>
+      {!compact && (
+        <p className="rising-lead">
+          Week of <b>{week}</b>: <b>{rising.length}</b> of {patterns.length.toLocaleString()} themes
+          came up more often than usual. Biggest jumps first.
+        </p>
+      )}
+      <div className="rising-legend" aria-hidden="true">
+        <span><i className="dot usual" /> Usual week</span>
+        <span><i className="dot now" /> Last week</span>
+      </div>
+      <ol className="rising-list">
+        {shown.map((p) => {
+          const t = p.trend!;
+          const extra = t.current_count - t.baseline_count;
+          const pctUp = t.baseline_count ? Math.round((extra / t.baseline_count) * 100) : null;
+          const usualAt = (t.baseline_count / scale) * 100;
+          const nowAt = (t.current_count / scale) * 100;
+          return (
+            <li key={p.theme_id} className="rising-row">
+              <div className="rising-name">
+                <small>{p.area || "Theme"}</small>
+                <Link to={"/trends/" + p.theme_id}>{themeName(p.name)}</Link>
+                {t.status === "emerging" && <Tag kind="watch">Rising fast</Tag>}
+                {!compact && p.example && <em>“{p.example}”</em>}
+              </div>
+              <div
+                className="rising-plot"
+                title={`Usually about ${t.baseline_count.toFixed(1)} a week; ${t.current_count} last week`}
+              >
+                <span className="rising-track" />
+                <span className="rising-gap" style={{ left: usualAt + "%", width: nowAt - usualAt + "%" }} />
+                <i className="dot usual" style={{ left: usualAt + "%" }} />
+                <i className="dot now" style={{ left: nowAt + "%" }} />
+                <span className="rising-nums">
+                  Usually {Math.round(t.baseline_count)} → <b>{t.current_count}</b>
+                </span>
+              </div>
+              <div className="rising-change">
+                <b>+{Math.round(extra)}</b>
+                <small>{pctUp != null ? `+${pctUp}%` : "new"}</small>
+              </div>
+              {!compact && (
+                <button type="button" className="secondary compact" onClick={() => setPick(p)}>
+                  See the {t.current_count} reports
+                </button>
+              )}
+            </li>
+          );
+        })}
+      </ol>
+      {!compact && rising.length > limit && (
+        <button type="button" className="secondary compact" onClick={() => setShowAll(!showAll)}>
+          {showAll ? `Show top ${limit}` : `Show all ${rising.length} rising themes`}
+        </button>
+      )}
+      {pick && (
+        <ReportsPopup
+          title={themeName(pick.name)}
+          subtitle={`week of ${label(pick.trend!.period_start, "week")} · usually about ${Math.round(pick.trend!.baseline_count)} a week`}
+          path={
+            "/theme-trends/reports?" +
+            query({ period: "week", start: pick.trend!.period_start, theme_id: pick.theme_id })
+          }
+          onClose={() => setPick(null)}
+        />
+      )}
+    </div>
   );
 }

@@ -74,7 +74,7 @@ const STEPS: Step[] = [
     title: "Get a practice file",
     body: (
       <>
-        Click <b>Quick demo – 20 reports</b> to download a small MIDAS export.
+        Click the <b>Quick demo</b> file to download a small MIDAS export of 20 reports.
         It is the same kind of Excel file MIDAS produces each day.
       </>
     ),
@@ -247,7 +247,8 @@ function TourStep({
   const step = STEPS[index];
   const location = useLocation();
   const navigate = useNavigate();
-  const [box, setBox] = useState<Box | null>(null);
+  const [box, setBox] = useState<Box | null>(null),
+    [ready, setReady] = useState(false);
 
   // Go to the step's page.
   useEffect(() => {
@@ -258,22 +259,41 @@ function TourStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [index]);
 
-  // Find the highlighted part, bring it into view and follow it.
+  // Find the highlighted part, scroll it into view and follow it every frame.
+  // The previous highlight stays put until the new part is found, so it
+  // glides from one to the next; the note fades in once scrolling settles.
   useEffect(() => {
-    setBox(null);
-    if (!step.target) return;
-    let scrolled = false;
-    const timer = window.setInterval(() => {
+    setReady(false);
+    if (!step.target) {
+      setBox(null);
+      const t = window.setTimeout(() => setReady(true), 120);
+      return () => window.clearTimeout(t);
+    }
+    let frame = 0,
+      scrolled = false,
+      still = 0,
+      last = "";
+    const follow = () => {
       const el = document.querySelector(step.target!);
-      if (!el) return setBox(null);
-      if (!scrolled) {
-        el.scrollIntoView({ block: "center", behavior: "smooth" });
-        scrolled = true;
+      if (el) {
+        if (!scrolled) {
+          el.scrollIntoView({ block: "center", behavior: "smooth" });
+          scrolled = true;
+        }
+        const r = el.getBoundingClientRect();
+        const key = [r.top, r.left, r.width, r.height].map(Math.round).join();
+        if (key !== last) {
+          last = key;
+          still = 0;
+          setBox({ top: r.top, left: r.left, width: r.width, height: r.height });
+        } else if (++still === 8) {
+          setReady(true);
+        }
       }
-      const r = el.getBoundingClientRect();
-      setBox({ top: r.top, left: r.left, width: r.width, height: r.height });
-    }, 150);
-    return () => window.clearInterval(timer);
+      frame = requestAnimationFrame(follow);
+    };
+    frame = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(frame);
   }, [index, step.target]);
 
   // Steps that finish when the user does something.
@@ -299,7 +319,7 @@ function TourStep({
   const viewH = window.innerHeight, viewW = window.innerWidth;
   let style: React.CSSProperties;
   let arrow = "";
-  if (box) {
+  if (box && step.target) {
     const below = box.top + box.height + pad + 12;
     const fitsBelow = below + 220 < viewH;
     const left = Math.min(Math.max(12, box.left), viewW - card - 12);
@@ -318,21 +338,21 @@ function TourStep({
   const waiting = !!(step.waitEvent || step.waitPath);
   return (
     <div className="tour-layer" aria-live="polite">
-      {box ? (
-        <div
-          className="tour-spotlight"
-          style={{
-            top: box.top - pad,
-            left: box.left - pad,
-            width: box.width + pad * 2,
-            height: box.height + pad * 2,
-          }}
-        />
-      ) : (
-        <div className="tour-dim" />
-      )}
       <div
-        className={"tour-card" + (arrow ? " arrow-" + arrow : "")}
+        className="tour-spotlight"
+        style={
+          box && step.target
+            ? {
+                top: box.top - pad,
+                left: box.left - pad,
+                width: box.width + pad * 2,
+                height: box.height + pad * 2,
+              }
+            : { top: viewH / 2, left: viewW / 2, width: 0, height: 0, borderWidth: 0 }
+        }
+      />
+      <div
+        className={"tour-card" + (arrow ? " arrow-" + arrow : "") + (ready ? " ready" : "")}
         style={{ ...style, width: card }}
         role="dialog"
         aria-label={`Tour step ${index + 1} of ${STEPS.length}: ${step.title}`}
@@ -343,9 +363,7 @@ function TourStep({
         <h3>{step.title}</h3>
         <p>{step.body}</p>
         {waiting && step.task && <p className="tour-task">{step.task}</p>}
-        {step.target && !box && (
-          <p className="tour-task">Loading this part of the page…</p>
-        )}
+
         <div className="tour-actions">
           <button type="button" className="link-button" onClick={onEnd}>
             End tour

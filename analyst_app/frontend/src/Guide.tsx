@@ -53,7 +53,6 @@ export function GuidePage() {
   return (
     <>
       <Heading
-        eyebrow="GUIDE"
         title="How to use MIDAS"
         description="Take the guided tour, or read the short version below."
       />
