@@ -2651,3 +2651,65 @@ td small,
   color: #9aa7b3;
   border-color: var(--line);
 }
+
+/* A filter that is in use stands out, so it is not forgotten. */
+select.is-set,
+input.is-set {
+  border-color: var(--teal);
+  background-color: #eaf4f6;
+  color: #0d5260;
+  font-weight: 600;
+  box-shadow: inset 3px 0 0 var(--teal);
+}
+
+/* Review queue filters: drop-downs in one row, dates and Clear below. */
+.worklist-toolbar.queue-filters {
+  display: block;
+}
+.qf-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+}
+.qf-row2 {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid #eef2f5;
+}
+.qf-dates {
+  display: flex;
+  align-items: flex-end;
+  gap: 10px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+.qf-dates legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 0;
+  margin-bottom: 6px;
+  float: left;
+  width: 100%;
+}
+.qf-dates label.inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  font-weight: 500;
+}
+.qf-dates input[type="date"] {
+  width: 170px;
+}
+.qf-dates {
+  display: block;
+}
+.qf-dates label.inline {
+  display: inline-flex;
+  margin-right: 18px;
+}

@@ -666,11 +666,12 @@ function Worklist() {
         </form>
       )}
       <div className="worklist-toolbar queue-filters">
+        <div className="qf-row">
         {(!!history.data?.length || batchId) && (
           <label className="inline">
             Uploaded file
             <select
-              value={batchId}
+              value={batchId} className={batchId ? "is-set" : undefined}
               onChange={(e) => {
                 setError("");
                 setParams(e.target.value ? { batch: e.target.value } : {});
@@ -697,7 +698,7 @@ function Worklist() {
             <label className="inline">
               Show reports
               <select
-                value={filter}
+                value={filter} className={filter !== "all" ? "is-set" : undefined}
                 onChange={(e) => setFilter("filter", e.target.value)}
               >
                 {Object.entries(filters).map(([value, label]) => (
@@ -710,7 +711,7 @@ function Worklist() {
             <label className="inline">
               Priority
               <select
-                value={extra.tier || ""}
+                value={extra.tier || ""} className={extra.tier ? "is-set" : undefined}
                 onChange={(e) => setFilter("tier", e.target.value)}
               >
                 <option value="">Any priority</option>
@@ -724,7 +725,7 @@ function Worklist() {
             <label className="inline">
               Location
               <select
-                value={extra.location || ""}
+                value={extra.location || ""} className={extra.location ? "is-set" : undefined}
                 onChange={(e) => setFilter("location", e.target.value)}
               >
                 <option value="">All locations</option>
@@ -736,7 +737,7 @@ function Worklist() {
             <label className="inline">
               Service
               <select
-                value={extra.service || ""}
+                value={extra.service || ""} className={extra.service ? "is-set" : undefined}
                 onChange={(e) => setFilter("service", e.target.value)}
               >
                 <option value="">All services</option>
@@ -745,11 +746,18 @@ function Worklist() {
                 ))}
               </select>
             </label>
+          </>
+        )}
+        </div>
+        {!batchId && (
+          <div className="qf-row2">
+            <fieldset className="qf-dates">
+              <legend>Event date</legend>
             <label className="inline">
               From
               <input
                 type="date"
-                value={extra.from || ""}
+                value={extra.from || ""} className={extra.from ? "is-set" : undefined}
                 min={filterOptions.data?.date_min || undefined}
                 max={filterOptions.data?.date_max || undefined}
                 onChange={(e) => setFilter("from", e.target.value)}
@@ -759,12 +767,13 @@ function Worklist() {
               To
               <input
                 type="date"
-                value={extra.to || ""}
+                value={extra.to || ""} className={extra.to ? "is-set" : undefined}
                 min={filterOptions.data?.date_min || undefined}
                 max={filterOptions.data?.date_max || undefined}
                 onChange={(e) => setFilter("to", e.target.value)}
               />
             </label>
+            </fieldset>
             <button
               type="button"
               className="secondary compact clear-filters"
@@ -773,7 +782,7 @@ function Worklist() {
             >
               Clear filters
             </button>
-          </>
+          </div>
         )}
       </div>
       {history.error && (
@@ -2060,7 +2069,7 @@ function SearchPage() {
               <label>
                 Location
                 <select
-                  value={location}
+                  value={location} className={location ? "is-set" : undefined}
                   onChange={(e) => {
                     setLocation(e.target.value);
                     clear();
@@ -2075,7 +2084,7 @@ function SearchPage() {
               <label>
                 Service
                 <select
-                  value={service}
+                  value={service} className={service ? "is-set" : undefined}
                   onChange={(e) => {
                     setService(e.target.value);
                     clear();
@@ -2091,7 +2100,7 @@ function SearchPage() {
                 From
                 <input
                   type="date"
-                  value={dateFrom}
+                  value={dateFrom} className={dateFrom ? "is-set" : undefined}
                   min={o?.date_min || undefined}
                   max={o?.date_max || undefined}
                   onChange={(e) => {
@@ -2104,7 +2113,7 @@ function SearchPage() {
                 To
                 <input
                   type="date"
-                  value={dateTo}
+                  value={dateTo} className={dateTo ? "is-set" : undefined}
                   min={o?.date_min || undefined}
                   max={o?.date_max || undefined}
                   onChange={(e) => {

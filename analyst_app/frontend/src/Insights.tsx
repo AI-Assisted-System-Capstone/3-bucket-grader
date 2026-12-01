@@ -281,7 +281,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
         </label>
         <label>
           Location
-          <select value={location} onChange={(e) => setLocation(e.target.value)}>
+          <select value={location} className={location ? "is-set" : undefined} onChange={(e) => setLocation(e.target.value)}>
             <option value="">All locations</option>
             {options.data?.locations.map((v) => (
               <option key={v} value={v}>{properName(v)}</option>
@@ -290,7 +290,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
         </label>
         <label>
           Service
-          <select value={service} onChange={(e) => setService(e.target.value)}>
+          <select value={service} className={service ? "is-set" : undefined} onChange={(e) => setService(e.target.value)}>
             <option value="">All services</option>
             {options.data?.services.map((v) => (
               <option key={v} value={v}>{properName(v)}</option>
@@ -299,7 +299,7 @@ export function ThemeTrendsPanel({ themeId = "" }: { themeId?: string; limit?: n
         </label>
         <label>
           AI-suggested harm
-          <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+          <select value={severity} className={severity ? "is-set" : undefined} onChange={(e) => setSeverity(e.target.value)}>
             {SEVERITY_OPTIONS.map(([v, text]) => (
               <option key={v} value={v}>
                 {text}
@@ -535,7 +535,7 @@ export function MedicationsPage() {
           </label>
           <label>
             AI-suggested harm
-            <select value={severity} onChange={(e) => setSeverity(e.target.value)}>
+            <select value={severity} className={severity ? "is-set" : undefined} onChange={(e) => setSeverity(e.target.value)}>
               {SEVERITY_OPTIONS.map(([v, text]) => (
                 <option key={v} value={v}>
                   {text}
