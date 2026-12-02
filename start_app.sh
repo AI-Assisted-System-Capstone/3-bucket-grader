@@ -20,7 +20,10 @@ DEMO=false
 step() { printf '\n==> %s\n' "$1"; }
 
 # 1. Python environment, shared by the models and the app
-if [[ ! -x .venv/bin/python ]]; then
+# .venv/.installed is written only after every package installed, so a first
+# run that was interrupted (Ctrl-C, lost connection, full disk) starts over
+# instead of leaving a half-installed environment behind.
+if [[ ! -f .venv/.installed ]]; then
   PY=""
   for candidate in python3.11 python3.12 python3.10; do
     if command -v "$candidate" >/dev/null; then PY="$candidate"; break; fi
@@ -30,9 +33,11 @@ if [[ ! -x .venv/bin/python ]]; then
     exit 1
   fi
   step "Creating the Python environment with $PY (first run only)"
+  rm -rf .venv
   "$PY" -m venv .venv
   .venv/bin/python -m pip install --quiet --upgrade pip
   .venv/bin/python -m pip install --quiet -r requirements.txt -r analyst_app/requirements.txt
+  touch .venv/.installed
 fi
 
 # 2. The severity model (trained from the dataset, never committed)

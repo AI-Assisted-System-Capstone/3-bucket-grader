@@ -10,3 +10,4 @@ distilbert_output/
 .DS_Store
 .venv/
 .pytest_cache/
+release/
