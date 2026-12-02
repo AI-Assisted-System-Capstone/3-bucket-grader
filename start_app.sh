@@ -60,13 +60,16 @@ if ! HF_HUB_OFFLINE=1 .venv/bin/python -c \
     "from sentence_transformers import SentenceTransformer as S; S('sentence-transformers/all-MiniLM-L6-v2')"
 fi
 
-# 4. The web pages
-if [[ ! -f analyst_app/frontend/dist/index.html ]]; then
+# 4. The web pages: built the first time, and rebuilt after a git pull
+# changes their source, so the app never shows out-of-date pages.
+FRONTEND=analyst_app/frontend
+if [[ ! -f $FRONTEND/dist/index.html ]] || [[ -n "$(find $FRONTEND/src $FRONTEND/index.html \
+    $FRONTEND/package.json $FRONTEND/package-lock.json -newer $FRONTEND/dist/index.html 2>/dev/null | head -1)" ]]; then
   if ! command -v npm >/dev/null; then
     echo "Install Node.js 18 or newer (nodejs.org) and run this again." >&2
     exit 1
   fi
-  step "Building the web pages (first run only)"
+  step "Building the web pages"
   (cd analyst_app/frontend && npm ci --silent && npm run build --silent)
 fi
 
