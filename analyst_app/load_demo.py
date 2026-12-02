@@ -15,6 +15,7 @@ already has uploads.
 import json
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -71,9 +72,24 @@ def upload(path):
     print(f"  {path.name}: {call('/api/batches')[0]['status']}", flush=True)
 
 
+def rebuild_status():
+    return call("/api/health")["rebuild"]["status"]
+
+
 def rebuild_patterns():
-    call("/api/patterns/rebuild", b"{}")
-    wait(lambda: call("/api/health")["rebuild"]["status"] in ("complete", "failed"), "patterns")
+    # The app regroups themes by itself after a large upload, and refuses a
+    # second rebuild (409) while one is queued or running: wait it out first.
+    for _ in range(3):
+        wait(lambda: rebuild_status() not in ("queued", "running"), "the current theme regrouping")
+        try:
+            call("/api/patterns/rebuild", b"{}")
+            break
+        except urllib.error.HTTPError as exc:
+            if exc.code != 409:
+                raise
+    else:
+        sys.exit("Could not start a theme rebuild: the app kept reporting one already running.")
+    wait(lambda: rebuild_status() in ("complete", "failed"), "patterns")
 
 
 def main():
