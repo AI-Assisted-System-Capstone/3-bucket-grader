@@ -4,9 +4,10 @@ import json
 import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Protocol
+from typing import Optional, Protocol
 from uuid import uuid4
 
+from . import auth
 from .contracts import now
 from .contracts import EventInput
 
@@ -30,7 +31,7 @@ class ImportConflict(ValueError):
 
 
 class AuditSink(Protocol):
-    def audit(self, action: str, subject_id: str) -> None: ...
+    def audit(self, action: str, subject_id: str, actor: Optional[str] = None) -> None: ...
 
 
 class Database:
@@ -213,7 +214,8 @@ class Database:
             event_id=event_id,
             **data.model_dump(),
             created_at=now(),
-            actor="local-analyst",
+            actor=auth.actor("local-analyst"),
+            reviewer_name=auth.actor_name("Local analyst"),
         )
         with self.connect() as db:
             db.execute(
@@ -266,16 +268,17 @@ class Database:
                 )
 
     @staticmethod
-    def _audit(db, action, subject_id):
-        # Opaque internal IDs only; never source IDs, narratives, errors or notes.
+    def _audit(db, action, subject_id, actor=None):
+        # Opaque internal IDs and who acted (the signed-in email); never source
+        # IDs, narratives, errors or notes.
         record = dict(
             action=action,
             subject_id=subject_id,
-            actor="local-session",
+            actor=actor or auth.actor("local-session"),
             created_at=now(),
         )
         db.execute("INSERT INTO audit_log VALUES(?,?)", (str(uuid4()), json.dumps(record)))
 
-    def audit(self, action, subject_id):
+    def audit(self, action, subject_id, actor=None):
         with self.connect() as db:
-            self._audit(db, action, subject_id)
+            self._audit(db, action, subject_id, actor)

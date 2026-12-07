@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 from starlette.concurrency import run_in_threadpool
 
+from . import auth
 from .batches import ImportErrorDetail, MAX_UPLOAD_BYTES, read_workbook, review_order, review_tier
 from .config import Settings
 from .explain import KEYWORD_BOOST, MIN_SEARCH_SIMILARITY, contributing_factors, enrich_matches, key_terms, medications, searchable
@@ -46,7 +47,7 @@ from .storage import Database, ImportConflict
 from .dashboard import event_rows, matches_filter, overview
 
 
-def create_app(settings=None, encoder=None):
+def create_app(settings=None, encoder=None, oidc_transport=None):
     settings = settings or Settings.from_env()
     # No network model lookup, telemetry or cloud inference, even during startup.
     os.environ.update(
@@ -111,6 +112,9 @@ def create_app(settings=None, encoder=None):
                 status_code=401,
                 headers={"WWW-Authenticate": 'Basic realm="MIDAS demo", charset="UTF-8"'},
             )
+        blocked = auth.gate(request, settings)
+        if blocked is not None:
+            return blocked
         origin = request.headers.get("origin")
         same_origin = origin and origin.split("://", 1)[-1] == request.headers.get("host")
         if origin and origin not in origins and not same_origin:
@@ -123,6 +127,11 @@ def create_app(settings=None, encoder=None):
             "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; frame-ancestors 'none'"
         )
         return response
+
+    # Sign-in with Microsoft, when configured. Added after the middleware above
+    # so its session is available there, and before the routes below so
+    # /auth/* is not taken by the page catch-all.
+    auth.setup(app, settings, transport=oidc_transport)
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request, exc):
@@ -301,6 +310,8 @@ def create_app(settings=None, encoder=None):
     def get_event(key: str):
         decisions = [r for r in app.state.db.all("analyst_feedback") if r["event_id"] == key]
         record = event(key)
+        if auth.current_user.get():
+            app.state.db.audit("event.viewed", key)  # who opened which report
         return dict(
             **record,
             facts=dict(
@@ -413,6 +424,65 @@ def create_app(settings=None, encoder=None):
     def feedback(key: str, data: FeedbackInput):
         event(key)
         return app.state.db.feedback(key, data)
+
+    # The signed-in person's own slice of the audit log, in words.
+    ACTIVITY = {
+        "user.signed_in": "Signed in",
+        "user.signed_out": "Signed out",
+        "event.viewed": "Opened a report",
+        "analyst.decision_recorded": "Saved a decision",
+        "batch.uploaded": "Uploaded a MIDAS export",
+        "pattern.renamed": "Renamed a theme",
+    }
+
+    def my_reviews(user):
+        """The signed-in person's decisions, newest first, each with the title
+        the app shows for it (event date · location)."""
+        reviewer = user["email"] if user else "local-analyst"
+        reviews = sorted(
+            (r for r in app.state.db.all("analyst_feedback") if r.get("actor") == reviewer),
+            key=lambda r: r["created_at"], reverse=True,
+        )
+        rows = []
+        for r in reviews:
+            e = app.state.db.get("events", r["event_id"]) or {}
+            title = " · ".join(str(v) for v in (e.get("event_date"), e.get("location_name")) if v) or "Report"
+            rows.append(dict(event_id=r["event_id"], title=title, grade=r["grade"],
+                             event_type_code=r["event_type_code"], created_at=r["created_at"]))
+        return rows
+
+    @app.get("/api/me")
+    def me():
+        user = auth.current_user.get()
+        actor = user["email"] if user else "local-session"
+        reviews = my_reviews(user)
+        entries = sorted(
+            (a for a in app.state.db.all("audit_log") if a.get("actor") == actor and a["action"] in ACTIVITY),
+            key=lambda a: a["created_at"], reverse=True,
+        )
+        return dict(
+            auth_enabled=auth.enabled(settings),
+            user=None if user is None else {k: user[k] for k in ("name", "email", "signed_in_at")},
+            review_count=len(reviews),
+            reviews=reviews[:10],  # the rest are on /profile/reviews
+            activity=[
+                dict(
+                    action=ACTIVITY[a["action"]],
+                    created_at=a["created_at"],
+                    event_id=a["subject_id"] if a["action"] in ("event.viewed", "analyst.decision_recorded") else None,
+                )
+                for a in entries[:30]
+            ],
+        )
+
+    @app.get("/api/me/reviews")
+    def all_my_reviews(q: str = Query("", max_length=200)):
+        """All of the signed-in person's reviews; `q` keeps those whose title
+        contains that exact text (capitals ignored)."""
+        reviews = my_reviews(auth.current_user.get())
+        words = q.strip().lower()
+        matches = [r for r in reviews if words in r["title"].lower()] if words else reviews
+        return dict(total=len(reviews), matches=matches)
 
     def live_counts():
         # Analysis after a rebuild can add or drop memberships; count them now so

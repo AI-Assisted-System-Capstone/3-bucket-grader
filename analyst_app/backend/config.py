@@ -25,6 +25,21 @@ class Settings(BaseModel):
     # browser sign-in prompt. Leave both empty for the local, offline app.
     public_host: str = ""
     access_password: str = ""
+    # Sign-in with Microsoft (OpenID Connect). Off unless a client ID is set;
+    # see backend/auth.py and SIGN_IN.md. The tenant is the organization's
+    # Microsoft Entra directory (tenant) ID; oidc_metadata_url instead points
+    # at any other OpenID Connect provider.
+    oidc_client_id: str = ""
+    oidc_client_secret: str = ""
+    oidc_tenant: str = ""
+    oidc_metadata_url: str = ""
+    # Where people open the app, e.g. "http://localhost:8000". Microsoft sends
+    # them back to <this>/auth/callback, which must be registered with it.
+    auth_base_url: str = ""
+    # Signs the session cookie. Empty: a new random key each start, which
+    # signs everyone out when the app restarts.
+    session_secret: str = ""
+    session_hours: int = Field(default=8, ge=1, le=24)
     # Shown on every page when set, e.g. that the data is synthetic.
     demo_notice: str = ""
     # Folder of sample MIDAS exports (.xlsx) the Guide page offers for download,
@@ -39,7 +54,7 @@ class Settings(BaseModel):
     event_type_repo: str = EVENT_TYPE_REPO
     event_type_artifacts: str = EVENT_TYPE_ARTIFACTS
     top_n: int = Field(default=5, ge=1, le=10000)
-    # Similar reports come from the year before the report (sponsor: "last year").
+    # Similar reports come from the year before the report (the requirement is "last year").
     similar_lookback_days: int = Field(default=365, ge=1)
     # A report is flagged novel when its closest report from the past year is
     # less similar than this share of reports' closest matches. The cut-off is

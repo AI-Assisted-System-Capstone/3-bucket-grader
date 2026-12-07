@@ -11,6 +11,7 @@ import {
 } from "react-router-dom";
 import {
   Activity,
+  CircleUserRound,
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
@@ -56,9 +57,17 @@ import {
 } from "./labels";
 import { MedicationsPage, RisingBriefing, ThemeTrendsPanel } from "./Insights";
 import { GuidePage } from "./Guide";
+import { ProfilePage, ReviewsPage, type Me } from "./Profile";
 import { TourProvider } from "./Tour";
 import "./styles.css";
 
+// With sign-in on, a 401 means the session ended: sign in, then come back here.
+export function signIn(): never {
+  window.location.assign(
+    "/auth/login?next=" + encodeURIComponent(window.location.pathname + window.location.search),
+  );
+  throw new Error("Signing in again…");
+}
 export async function api<T>(path: string, body?: unknown): Promise<T> {
   const response = await fetch(
     "/api" + path,
@@ -70,6 +79,7 @@ export async function api<T>(path: string, body?: unknown): Promise<T> {
           body: JSON.stringify(body),
         },
   );
+  if (response.status === 401) signIn();
   if (!response.ok) {
     // Only display approved, non-sensitive server messages, never echoed inputs.
     const messages: Record<number, string> = {
@@ -547,6 +557,7 @@ function Worklist() {
         },
         body: file,
       });
+      if (response.status === 401) signIn();
       if (!response.ok) {
         const body = [409, 413, 415, 422].includes(response.status)
           ? await response.json()
@@ -1454,7 +1465,10 @@ function EventDetail() {
                   <b>Grade {gradeText(d.grade)}</b>
                   <div>Event type: {eventTypeName(d.event_type_code)}</div>
                   <p>{d.note || "No note"}</p>
-                  <small>Saved {new Date(d.created_at).toLocaleString()}</small>
+                  <small>
+                    Saved by {d.reviewer_name || "Local analyst"} on{" "}
+                    {new Date(d.created_at).toLocaleString()}
+                  </small>
                 </div>
               ))}
               {nextId !== null && (
@@ -2191,6 +2205,7 @@ export function App() {
   const { pathname } = useLocation();
   const [tick, setTick] = useState(0);
   const health = useLoad<Health>("/health", tick);
+  const me = useLoad<Me>("/me");
   return (
     <TourProvider>
     <div className="app">
@@ -2236,6 +2251,15 @@ export function App() {
             );
           })}
         </nav>
+        <div className="sidebar-bottom">
+          <NavLink to="/profile" className={({ isActive }) => "profile-link" + (isActive ? " active" : "")}>
+            <CircleUserRound size={20} />
+            <span>
+              {me.data?.user?.name || "Profile"}
+              <small>{me.data?.user ? "Signed in" : me.data ? "Local analyst" : ""}</small>
+            </span>
+          </NavLink>
+        </div>
       </aside>
       <div className="main">
         {/* Shown only when something needs attention. */}
@@ -2279,6 +2303,8 @@ export function App() {
             <Route path="/search" element={<SearchPage />} />
             <Route path="/medications" element={<MedicationsPage />} />
             <Route path="/guide" element={<GuidePage />} />
+            <Route path="/profile" element={<ProfilePage />} />
+            <Route path="/profile/reviews" element={<ReviewsPage />} />
             <Route path="*" element={<Empty text="Page not found" />} />
           </Routes>
         </main>

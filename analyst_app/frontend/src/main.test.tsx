@@ -159,6 +159,54 @@ afterEach(() => {
 });
 
 describe("analyst UX regression checks", () => {
+  it("shows the signed-in reviewer in the sidebar and on the profile page", async () => {
+    const me = {
+      auth_enabled: true,
+      user: { name: "Dana Reviewer", email: "dana@psuhealth.example", signed_in_at: 1764590000 },
+      review_count: 1,
+      reviews: [
+        { event_id: record.id, grade: "E", event_type_code: "FALL", created_at: "2026-10-13T12:00:00Z",
+          title: "2026-10-13 · Synthetic unit" },
+      ],
+      activity: [{ action: "Saved a decision", created_at: "2026-10-13T12:00:00Z", event_id: record.id }],
+    };
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) =>
+      path === "/api/me" ? response(me) : response(resolve(path, init)),
+    );
+    open("/profile");
+    await screen.findByRole("heading", { name: "Dana Reviewer" });
+    expect(screen.getByText("dana@psuhealth.example")).toBeTruthy();
+    expect(screen.getByRole("link", { name: /Sign out/ }).getAttribute("href")).toBe("/auth/logout");
+    expect(screen.getByRole("link", { name: "2026-10-13 · Synthetic unit" }).getAttribute("href")).toBe(
+      "/events/" + record.id,
+    );
+    expect(screen.getByRole("link", { name: "Saved a decision" })).toBeTruthy();
+    expect(document.querySelector(".profile-link")?.textContent).toMatch(/Dana Reviewer/);
+  });
+
+  it("lists all of a reviewer's reviews and finds one by its title", async () => {
+    const all = [
+      { event_id: "r1", title: "2024-10-01 · ICU", grade: "E", event_type_code: "FALL", created_at: "2026-10-13T12:00:00Z" },
+      { event_id: "r2", title: "2024-10-02 · 4 West", grade: "C", event_type_code: "O", created_at: "2026-10-13T11:00:00Z" },
+    ];
+    fetchMock.mockImplementation(async (path: string, init?: RequestInit) => {
+      if (path.startsWith("/api/me/reviews")) {
+        const q = new URL(path, "http://x").searchParams.get("q") || "";
+        return response({ total: 2, matches: all.filter((r) => r.title.toLowerCase().includes(q.toLowerCase())) });
+      }
+      return response(resolve(path, init));
+    });
+    open("/profile/reviews");
+    await screen.findByRole("heading", { name: "2 reviews" });
+    await userEvent.type(screen.getByRole("searchbox"), "icu");
+    await userEvent.click(screen.getByRole("button", { name: /Search/ }));
+    await screen.findByRole("heading", { name: /1 of 2 reviews match/ });
+    expect(screen.getByRole("link", { name: "2024-10-01 · ICU" }).getAttribute("href")).toBe("/events/r1");
+    expect(screen.queryByRole("link", { name: "2024-10-02 · 4 West" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "Show all" }));
+    await screen.findByRole("heading", { name: "2 reviews" });
+  });
+
   it("shows fixture disclosures, prioritizes emerging themes, and exposes keyboard navigation", async () => {
     open("/dashboard");
     await screen.findByText(/Sample mode: grades and event types are made-up examples/);

@@ -2762,3 +2762,64 @@ input.is-set {
   color: var(--ink);
   margin: 0;
 }
+
+/* Profile: link at the bottom of the sidebar, and the profile page */
+.sidebar-bottom .profile-link {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 6px;
+  color: #c1cbd5;
+  font-size: 13px;
+}
+.sidebar-bottom .profile-link:hover,
+.sidebar-bottom .profile-link.active {
+  background: #2a4256;
+  color: white;
+}
+.sidebar-bottom .profile-link small {
+  display: block;
+  font-size: 11px;
+  color: #adbdcb;
+  margin-top: 2px;
+}
+.profile-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 24px;
+  margin: 0;
+}
+.profile-facts dt {
+  color: #5b6b7b;
+  font-weight: 600;
+}
+.profile-facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.activity-list {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0 0;
+}
+.activity-list li {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 9px 0;
+  border-top: 1px solid #e5e9ee;
+}
+.review-search {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+.review-search label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  flex: 1 1 260px;
+  font-weight: 600;
+}

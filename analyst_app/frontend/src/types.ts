@@ -137,6 +137,7 @@ export type Decision = {
   event_type_code: string;
   note: string;
   created_at: string;
+  reviewer_name?: string;
 };
 export type Event = {
   batch_tier?: BatchTier | null;
