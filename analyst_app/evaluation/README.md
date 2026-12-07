@@ -1,7 +1,6 @@
 # How good are the "similar reports"?
 
-A first measured score for the similar-reports panel (the README task "Check
-how good the similar reports are").
+A measured score for the similar-reports panel on the report page.
 
 ## Method
 
@@ -14,9 +13,8 @@ how good the similar reports are").
   weight-entry errors, both are laterality mismatches on a consent form), and
   **not related** if they only share a unit, a service or general wording.
 - Labels are in [`similar_reports_labels.csv`](similar_reports_labels.csv)
-  (report IDs only, no text). They are one reader's first pass: a second team
-  member should go through them and change any they disagree with, then rerun
-  the numbers.
+  (report IDs only, no text). They come from a single reader; a second
+  labeler and an agreement score would make them more reliable.
 
 ## Results
 
@@ -49,10 +47,10 @@ Related share by similarity score (all 100 pairs):
   right; below 0.70 a match is closer to a coin flip, which is why the app
   shows the reasons each report matched so a reviewer can judge quickly.
 
-## Next steps
+## Possible improvements
 
-- Second labeler, then report agreement between the two.
-- Try re-ranking the top 25 by the structured reasons (same event type, shared
-  contributing factors, same medication) and relabel the new top 5; and try a
-  clinical embedding model if one can be cached offline. Compare both against
-  the 0.44 here on the same 20 reports.
+- Re-rank the top 25 by the structured reasons (same event type, shared
+  contributing factors, same medication) and relabel the new top 5.
+- A clinical embedding model that can be cached for offline use.
+
+Either can be compared with the 0.44 here on the same 20 reports.

@@ -12,7 +12,7 @@ field prefix (unit, service, age, medications) -- NOT manager_comments or
 unit_actions_taken, which are filled in after a safety officer investigates
 and would leak the answer. Split is the dataset's real time-based split
 (Jan-Aug train / Sep validation / Oct test), not a random one, so results
-are comparable to the teammate's 11-buckets event-type/hurt model on the
+are comparable to the 11-buckets event-type/hurt model on the
 same rows. See data_pipeline.py for details.
 """
 

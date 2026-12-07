@@ -1,33 +1,33 @@
-# Pipeline architecture
+# Model design and experiments
 
-Two separate pipelines, built by two people, answering two different
-questions from the sponsor's requirements. They never share a model — they
-combine only at the very end, in the final per-report record.
+How the severity model works, its full results, and every experiment tried,
+with what each one showed. The overview and headline results are in
+[README.md](README.md).
 
-- **Severity** ("how bad is this report") — this repo.
-- **Event type** ("what kind of report is it") — the teammate's `11-buckets`
-  repo, answering the sponsor's "group reports into recurring safety themes"
-  requirement.
+Two separate pipelines answer two questions. They never share a model; they
+meet only in the final record for each report:
 
----
+- **Severity** ("how badly was the patient harmed"): this repository.
+- **Event type** ("what kind of event is it"): the separate `11-buckets`
+  repository, an 11-way classifier.
 
 ## Severity pipeline
 
 ```mermaid
 flowchart TD
-    A["Report\n23 raw columns"] --> B["Keep only submission-time fields:\nevent_comments, Location Name,\nEncounter Service, Age at Encounter,\nME/ADR medication fields\n\nBlocked: manager_comments,\nunit_actions_taken, shareable_lessons"]
-    B --> C["Glue into one string:\nUnit: ... Service: ... Age: ...\n+ narrative"]
-    C --> D["Text -> numbers: TF-IDF\n20,000 words/phrases,\nunigrams + bigrams"]
-    D --> E["Train on 50,091 reports\n(Jan-Aug), class-weighted\nLogistic Regression"]
+    A["Report\n23 raw columns"] --> B["Keep only submission-time fields:\nevent_comments, Location Name,\nEncounter Service, Age at Encounter,\nmedication fields\n\nBlocked: manager_comments,\nunit_actions_taken, shareable_lessons, ..."]
+    B --> C["One string:\nUnit: ... Service: ... Age: ...\n+ narrative"]
+    C --> D["TF-IDF\n20,000 words and word pairs"]
+    D --> E["Logistic regression on 10 grades\ntrained on 50,091 reports (Jan–Aug),\nbalanced class weights"]
     E --> F{"One probability\nper grade"}
-    F -->|"highest single grade"| G["Pre-fill letter grade"]
-    F -->|"sum of E..I"| H["Triage risk score"]
-    E --> I["Checked on Sep + Oct\n(never trained on)"]
+    F -->|"most likely grade"| G["Letter grade"]
+    F -->|"sum of E..I"| H["Triage score → review flag"]
+    F -->|"sum per group"| I["none / some / serious"]
 ```
 
-### Example, end to end
+### Example
 
-Input fields:
+Input, as the model sees it:
 
 ```
 Unit: ICU. Service: Cardiology. Age: 74. Prescribed: Warfarin 5mg.
@@ -35,9 +35,9 @@ Patient found on floor at 0300, alert and oriented, complaining of
 left hip pain. X-ray confirmed fracture. Transferred to OR for repair.
 ```
 
-TF-IDF, current production code (`severity_model.py`; the retired
-`experiments/baseline_grader.py`/`experiments/ordinal_vs_coarse.py` use the same shape without the
-`token_pattern` fix below, since they predate it):
+Output of the saved word-counting model:
+`A:3% B1:5% B2:6% C:15% D:9% E:36% F:18% G:5% H:1% I:1%`, so the letter grade
+is **E** and the triage score **61%** (the sum of E through I).
 
 ```python
 TfidfVectorizer(
@@ -47,55 +47,30 @@ TfidfVectorizer(
 LogisticRegression(max_iter=1000, class_weight="balanced", n_jobs=-1)
 ```
 
-Actual output from the current retrained model on this exact report (not
-illustrative -- run through `severity_model/model.joblib`):
-`A:3% B1:5% B2:6% C:15% D:9% E:36% F:18% G:5% H:1% I:1%`
-→ pre-fill = **E** (highest), triage score = **61%** (sum of E through I).
+The token pattern matters: scikit-learn's default drops single characters,
+which turned "X-ray" into "ray" in every explanation.
 
-### The three branches that exist in the code today
+### Why one 10-grade model
 
-All three start from the identical steps above (columns → glue → TF-IDF).
-They differ only in what "correct answer" column each one is trained
-against. They are three separate trained models, not one pipeline with
-three outputs.
+Three designs were built on the same features:
 
-| Branch | Script | Trained against | Why it exists |
-|---|---|---|---|
-| 1 — 3 buckets | `experiments/baseline_grader.py` | `none` / `some` / `serious` | Original version of this project |
-| 2 — 10 grades | `experiments/ordinal_vs_coarse.py` | `A, B1, B2, C, D, E, F, G, H, I` | Sponsor needs the real PSRS letter, not a bucket |
-| 3 — binary | `experiments/ordinal_vs_coarse.py` | `hurt` / `not hurt` | Built once, only to check whether Branch 2's derived triage score is as good as a model built just for triage. Not a production model. |
-
-**Decision: Branch 2 is the one to keep — done, 2026-09-24.** `severity_model.py`
-is the finished version: trains the 10-grade model, derives the letter grade,
-the 3-bucket label (sum A+B1+B2+C+D / E+F / G+H+I), and the triage score all
-from one model, picks a triage cutoff on validation for this project's own
-default target of >=95% recall (not a documented sponsor requirement),
-calibrates the triage probability (Platt scaling, to correct for training
-data oversampling harm relative to the real rate), and
-saves everything to `severity_model/` (`vectorizer.joblib`, `model.joblib`,
-`calibrator.joblib`, `config.json`, `evaluation.json`). `experiments/baseline_grader.py`
-(Branch 1) and the standalone binary model in `experiments/ordinal_vs_coarse.py`
-(Branch 3) are both superseded -- kept in the repo for history, not run
-going forward.
-
-### Results, October test set (8,312 reports)
-
-**Branch 1 — 3 buckets:**
-
-| Bucket | Precision | Recall |
+| Design | Trained against | Outcome |
 |---|---|---|
-| none | 0.99 | 0.96 |
-| some | 0.55 | 0.89 |
-| serious | 0.55 | 0.80 |
+| 3 buckets directly (`experiments/baseline_grader.py`) | `none` / `some` / `serious` | Superseded: gives no letter grade |
+| **10 grades** (`severity_model.py`) | A, B1, B2, C, D, E, F, G, H, I | **Kept.** The letter grade, the 3-bucket label and the triage score all come from one model |
+| Binary (`experiments/ordinal_vs_coarse.py`) | harmed / not harmed | Built only to check that the 10-grade model's triage score is as good as a dedicated model |
 
-Accuracy 96%, macro F1 0.77.
+Compared with the direct 3-bucket model, the derived buckets have much higher
+precision on `some` and `serious` (0.55 → 0.76 and 0.62) and somewhat lower
+recall (0.89 → 0.83 and 0.80 → 0.75). Because the priority is sensitivity,
+flagging uses the triage score with its own recall-tuned cutoff, not the
+bucket label; the bucket is a readable summary.
 
-**Branch 2 — 10 grades** (all numbers below read directly from
-`severity_model/evaluation.json`, current as of the round-4 retrain --
-this table and the "Final, saved model" section below are the pipeline's
-canonical numbers; the Severity Model Reference doc mirrors them):
+## Results of the word-counting model (October test month, 8,312 reports)
 
-| Grade | Precision | Recall | Test rows |
+From `severity_model/evaluation.json`.
+
+| Grade | Precision | Recall | Test reports |
 |---|---|---|---|
 | A | 0.45 | 0.68 | 442 |
 | B1 | 0.15 | 0.34 | 47 |
@@ -106,478 +81,93 @@ canonical numbers; the Severity Model Reference doc mirrors them):
 | F | 0.65 | 0.86 | 65 |
 | G | 0.60 | 0.50 | 6 |
 | H | 0.72 | 0.93 | 14 |
-| I | — | — | 0 (no test cases at all) |
+| I | — | — | 0 |
 
-| | This model | Guess-most-common-grade |
+| | Model | Always guessing the most common grade |
 |---|---|---|
-| Exact-letter accuracy | 76.6% | 41.2% |
-| Mean grade-distance error | 0.39 | 0.95 |
-| Quadratic-weighted kappa | 0.72 | 0.00 |
+| Exact letter accuracy | 76.6% | 41.2% |
+| Mean grade distance | 0.39 | 0.95 |
+| Quadratic weighted kappa | 0.72 | 0.00 |
 
-### Final, saved model (`severity_model.py`) — closed out 2026-09-24
-
-**3-bucket, derived from the 10-grade model** (replaces Branch 1 outright):
-
-| Bucket | Precision | Recall | F1 |
+| Bucket (derived) | Precision | Recall | F1 |
 |---|---|---|---|
 | none | 0.99 | 0.99 | 0.99 |
 | some | 0.76 | 0.83 | 0.79 |
 | serious | 0.62 | 0.75 | 0.68 |
 
-**Honest trade-off vs. the original Branch 1 model** (which trained directly
-on 3 buckets, no letter grade): precision on `some`/`serious` went up a lot
-(0.55 → 0.76 / 0.62), but recall went down (`some` 0.89 → 0.83, `serious`
-0.80 → 0.75). This project's default priority is high sensitivity even at
-the cost of precision — so a straight argmax over the derived buckets is
-*not* automatically the right cutoff to use if the 3-bucket label itself is
-still shown to reviewers. The **calibrated triage score below is the
-answer to that priority**, tuned explicitly for recall; the 3-bucket label
-is a secondary, human-readable summary, not the flagging mechanism.
-
-**Triage cutoff, picked on validation only for >=95% recall, frozen and
-applied to test:**
+**Triage**, cutoff set on September for at least 95% recall, then frozen:
 
 | | Value |
 |---|---|
 | Cutoff (raw triage score) | 0.2361 |
-| Recall achieved on validation | 95.2% |
-| Recall on test (untouched, same cutoff) | **96.0%** |
-| Precision on test | 28.9% |
-| Share of all test reports flagged | 16.1% |
-| AUPRC (cutoff-independent ranking quality) | 0.871 |
+| Recall on September | 95.2% |
+| Recall on October | **96.0%** (387 of 403) |
+| Specificity on October | 88.0% |
+| Precision on October | 28.9% |
+| Reports flagged | 16.1% |
+| AUPRC / AUROC | 0.871 / 0.986 |
+| Sensitivity at 96% specificity | 90.3% |
+| Brier score, raw → calibrated | 0.031 → 0.014 |
 
-28.9% precision at 96.0% recall is the honest cost of this project's own
-default priority: catching nearly all real harm means accepting that roughly
-3 in 4 flagged reports won't turn out to be harmful. That's an explicit,
-measured trade-off now, not a guess. See the Severity Model Reference §14.2
-for the fuller operating-point menu, including the trade-off for catching
-every "serious" case specifically.
+Pooled over the whole month, "the top 20 reports" means little, so ranking is
+measured per day: reading the top 20 reports of each day finds 89.3% of that
+day's harmed patients on average; the top 50, 97.1%.
 
-**Calibration** (Platt scaling on validation, to correct for the training
-set's oversampled harm rate vs. the real rate in val/test): Brier score
-0.031 (raw) → 0.014 (calibrated) — the calibrated probability is
-meaningfully more trustworthy as an actual risk percentage, not just a
-ranking signal.
+**Subgroups** (`severity_model_extended.py`): recall by service carries the
+number of harmed cases and a Wilson 95% interval. Every service's interval
+overlaps every other's, so no disparity is established, and subgroup
+membership in the synthetic data is generator-assigned.
 
-**Known gap, not fixable by modeling:** `I` (death) has zero test-set rows;
-`G` (permanent harm) has 6. No model can be validated on death cases with
-this split — worth raising with the sponsor directly.
+## The serious tier
 
-**Saved artifacts:** `severity_model/vectorizer.joblib`, `model.joblib`,
-`calibrator.joblib`, `config.json` (the frozen cutoff), `evaluation.json`
-(this whole report, machine-readable). Verified end to end: reloading these
-four files from disk and predicting on a new report (not used in training)
-reproduces the expected grade, bucket, and flag decision.
+### Missed serious cases
 
-### Sponsor-facing review, round 1 (2026-09-25)
+Across every recall target tested, the same few October G/H cases are missed:
+`SYNPROD-TEST-0006980` (grade H, score 0.208), `SYNPROD-TEST-0009928`
+(grade G, 0.152) and, below 95% targets, `SYNPROD-TEST-0001789` (grade G,
+0.310). Their narratives describe the moment of discovery in hedged, near-miss
+language ("could have received an incorrect dose", "patient looked fine and
+was talking normally"). Two explanations fit and the data cannot separate
+them:
 
-A detailed review raised six concrete gaps, addressed as far as possible
-without sponsor input. `experiments/leakage_inflation_check.py`, `severity_model_extended.py`,
-and `prefill_extra_fields.py` were added; `data_pipeline.py` now handles a
-`Deleted` harm score gracefully and cites the sponsor's own code for the
-B1-before-B2 grade ordering.
+1. The harm became clear later, to a reviewer who knew the outcome, using
+   information the narrative never contained.
+2. Label noise: the narratives are synthetic, generated from an archetype and
+   a label.
 
-### Sponsor-facing review, round 2 (2026-09-25) — two factual corrections, several bugs found and fixed
+The question to answer with real data is whether real G/H reports ever read
+like a caught near miss at intake.
 
-The round-1 writeup had real errors, caught in a second review:
+- A cutoff of about 0.152 catches all 20 October serious cases, at a flag rate
+  of 28.9% instead of 16.1% (about 25 more false alarms per day). It was
+  fitted on the test month, so it is optimistic (Wilson 95% interval on 20/20:
+  about 0.84–1.00).
+- September cannot be used to tune for these cases: every September G/H/I
+  case scores at least 0.350, above any cutoff in use, while October's misses
+  score 0.152–0.310. The two months also differ in mix (September: 7 G, 0 H,
+  9 I; October: 6 G, 14 H, 0 I).
+- A legitimate fix that does not reintroduce leakage is **re-triage on
+  update**: manager comments must not be used for the first triage, but once
+  they exist, re-scoring the report can raise its priority.
 
-- **Wrong sponsor number.** The sponsor reported 95.2% sensitivity at 96.0%
-  specificity, not "96% recall." Corrected comparison at matching
-  specificity: this model gets 90.3% sensitivity at 96.0% specificity,
-  trailing their reported number. AUROC 0.986 added as the threshold-free
-  comparison point.
-- **"No access to their code" was disputed, then re-confirmed as still true.**
-  *(Corrected in round 3: this was wrong. The script existed on disk the
-  whole time, in `~/Downloads/Capstone Engineering Files/` -- the check here
-  only searched conversation history, not the filesystem. Don't lift this
-  bullet out of context as a factual claim.)* Original text: a review
-  claimed their training script was "attached earlier in this conversation"
-  -- it was not; no such file exists anywhere in this project's history. The
-  scorecard now says the head-to-head is blocked on the script itself, not
-  compute, and will be revisited if that script is ever actually shared.
-- **Tokenizer bug, fixed, model retrained.** scikit-learn's default token
-  pattern dropped single characters, so "X-ray" tokenized to "ray" --
-  wrong in every downstream explanation, not just the demo. Fixed
-  (`token_pattern=r"(?u)\b[\w-]+\b"`) and the production model, the leakage
-  check, and all evaluations retrained/rerun on the corrected vectorizer.
-- **Recall@k was structurally misleading.** Pooled over the full 31-day test
-  set, "top 20 catches 5%" looked bad but meant nothing -- recomputed per
-  day and averaged: top 20 catches 89.3%, top 50 catches 97.1% of each
-  day's harm cases. A completely different, correct number.
-- **Subgroup table now carries n_pos and Wilson 95% confidence intervals** --
-  the earlier version's "Obstetrics: 0.769 recall" looked like a finding;
-  with intervals shown, every service's recall interval overlaps every
-  other's. No confirmed subgroup disparity survives. Subgroup membership was
-  also generator-assigned, not real -- the analysis that counts is the one
-  on the real container run.
-- **Report Type is very likely circular with the harm label.** "Serious
-  Event" agrees with the true hurt (E-I) label 99.3% of the time. If this
-  field is set after review (plausible given that correlation), pre-filling
-  it from a model has the same circularity the original leakage bug had.
-  Needs sponsor confirmation -- open question, not resolved here.
-- **Leakage-effect claim narrowed.** AUPRC/AUROC deltas from adding the two
-  blocked fields are near zero on this synthetic dataset -- the finding is
-  now stated as "little effect here," not extrapolated to the sponsor's real
-  data, where manager comments likely carry more signal.
+### Rolling evaluation (303 serious cases)
 
-Full writeup, all numbers, and the automation-bias mitigation plan: see the
-Severity Model Reference doc (ask for the link if you don't have it).
-
-**Not yet done:** committing and tagging the commit that produced the
-evaluation JSONs -- needed for these numbers to be reproducible, but a
-deliberate choice left to you, not done automatically.
-
-### Sponsor-facing review, round 3 (2026-09-25) -- the script exists, and it confirms leakage
-
-Round 2's "no such file exists anywhere in this project's history" was true
-of the conversation history, but wrong about the filesystem: the script was
-sitting in `~/Downloads/Capstone Engineering Files/`. Reading it changed two
-things and fixed the doc's remaining stale numbers:
-
-- **Their script confirms leakage directly -- no synthetic-data proxy needed
-  for this part.** `LLM_fine_tuning_MIDA_PSRS_score_Weights_clean.py`
-  (`yikuan8/Clinical-Longformer`, 4096-token max length) builds its model
-  input with a function that includes `MANAGER COMMENTS` and
-  `UNIT_ACTIONS_TAKEN` verbatim -- the same two post-investigation fields
-  this pipeline excludes by design. That's a fact about their code, not an
-  inference. Their split is also random-stratified, not date-based, which is
-  a second reason their number and this model's number aren't directly
-  comparable. The scorecard now reads "pending GPU run," not "blocked" --
-  next step is training their script twice on a Colab T4 (once as written,
-  once with those two fields stripped) *(corrected in round 4: that rerun
-  can only use synthetic data, since that's what this project has access to
-  -- it measures the leakage effect on synthetic data, not "the effect on
-  real data." Their reported number was measured on the real CY2024 Excel
-  export and only someone with access to that data can actually test it)*.
-- **The two systematic "serious" misses got pulled and read, not just
-  counted.** Across every recall target tested, the same 1-2 of the test
-  set's 20 G/H/I cases are missed regardless of cutoff
-  (`SYNPROD-TEST-0006980`, true grade H, score 0.208; `SYNPROD-TEST-0009928`,
-  true grade G, score 0.152). Both reports narrate the moment of discovery
-  ("could have received an incorrect... dose," "patient looked fine and was
-  talking normally") -- the eventual G/H severity was determined later, by a
-  reviewer who knew the outcome, using information this text field never
-  contained. *(Corrected in round 4, and this is the important one: "no
-  threshold change fixes this" was false -- a cutoff around 0.152 does catch
-  both, at a real, computable cost in flag rate. And "the reviewer knew the
-  outcome later" was an unverified guess presented as fact; round 4 restates
-  it as one of two hypotheses, the other being synthetic-data label noise.
-  Don't lift either claim out of context.)*
-- **Stale numbers from the pre-retrain model, fixed.** The doc's §8/§10/§11
-  tables still showed the pre-tokenizer-fix numbers (96.8% recall, 27.5%
-  precision, 76.7% accuracy, cutoff 0.225, 17.0% flag rate) even though §14
-  already had the retrained ones. All now read from `evaluation.json`
-  directly: 96.0% recall, 28.9% precision, 76.6% accuracy, cutoff 0.2361,
-  16.1% flag rate.
-- **Cross-reference fixed:** §12's prior-shift pointer now says §14.4, not
-  §14.3 (an earlier renumbering had drifted).
-- **Revision-history language stripped from the sponsor-facing doc itself**
-  (the "first version over-claimed" / "built across two rounds of review"
-  framing). That belongs here, not in front of the sponsor -- their copy now
-  states current findings only, keeping bug notes (tokenizer fix, Laplace
-  smoothing) only where they explain a design choice.
-
-**Bottom line:** the round-2 "Bottom line" is met. The only work still
-genuinely open is the GPU rerun of their actual script (now unblocked,
-just not yet done), the archetype-overlap check (needs sponsor-provided
-IDs), and the Report Type intake-vs-post-review question (needs a sponsor
-answer, not resolvable from either script).
-
-### Sponsor-facing review, round 4 (2026-09-25) -- the missed-cases fix, and stale numbers that survived two rounds
-
-Round 3's headline claim was wrong, caught before it shipped:
-
-- **"No threshold change fixes this" was false.** The two lowest-scoring
-  missed G/H cases score 0.208 and 0.152 -- a cutoff of ~0.152 catches both,
-  plus a third case (`SYNPROD-TEST-0001789`, grade G, score 0.310) that's
-  also missed at every recall target below 95%. Catching all 20 serious
-  cases in the test set costs a flag rate of 28.9% (vs. 16.1% today) --
-  roughly 25 more false alarms/day at the sponsor's stated volume. Added as
-  an explicit row in the operating-point menu (§14.2) instead of asserting
-  the trade-off doesn't exist. That's the sponsor's call, not this
-  pipeline's to make silently.
-- **The "reviewer knew the outcome later" explanation was a guess presented
-  as fact.** Nobody verified it. These are LLM-written synthetic narratives
-  generated from an archetype and a label -- "patient looked fine, talking
-  normally" paired with permanent harm is at least as likely to be generator
-  label noise as a real delayed-harm pattern. Both hypotheses are now stated
-  side by side, with a concrete question for the Safety Officer shadowing
-  session: do real G/H reports ever read like a caught near-miss at intake?
-- **A cleaner fix than reopening leakage, added:** re-triage on update.
-  Manager comments are illegitimate for initial triage but perfectly
-  legitimate once they actually exist -- a report that scored low at intake
-  and later gets a worrying manager comment gets re-scored and re-flagged at
-  that point. Real feature, not leakage, and it directly targets this
-  failure mode.
-- **§3's TF-IDF snippet was missing the token_pattern fix** -- code shown
-  didn't match the code that actually ran. Fixed.
-- **§11's per-grade and 3-bucket tables were carried over from the
-  pre-retrain model**, identical to two decimals even after accuracy moved
-  in round 3. Recomputed directly from `evaluation.json`: B1 recall
-  0.32->0.34, E recall 0.85->0.84, F precision/recall 0.62/0.85->0.65/0.86,
-  H precision 0.81->0.72, MAE 0.40->0.39, kappa 0.71->0.72, serious-bucket
-  precision/F1 0.65/0.70->0.62/0.68.
-- **§14.9 had a note to me, not the sponsor** ("this is the user's call to
-  make") -- removed; the section now just states that the evaluation JSONs
-  are committed and tagged.
-- **§14.1 reframed.** "Confirmed leakage in their pipeline" was accurate but
-  is the sponsor's own code -- raised verbally at the weekly meeting first,
-  and the doc now reads "their script includes two post-review fields as
-  input; we'll measure the effect." Also added the point round 3 missed
-  entirely: their 95.2%/96.0% was measured on the real CY2024 Excel export.
-  A Colab rerun here can only run on the synthetic dataset, so it measures
-  the leakage effect on synthetic data for Longformer -- it cannot reproduce
-  or refute their real-data number. Only someone with access to the real
-  data can actually test that number.
-
-**Heads-up for whoever runs the Colab rerun:** their script will likely
-break as-is on current `transformers` -- `compute_loss` needs a
-`num_items_in_batch=None` kwarg (4.46+), `evaluation_strategy` is now
-`eval_strategy`, and `tokenizer=` in `Trainer(...)` is now
-`processing_class=`. Also, their `make_report()` writes the literal string
-`"nan"` into the text for empty fields (via unguarded f-string formatting of
-`NaN` floats) -- harmless, but this pipeline's `build_input_text` doesn't do
-that, so note the difference if scores are compared field-for-field.
-
-Committed and tagged tonight per the round-4 review's instruction --
-`severity_model/evaluation.json` and `extended_evaluation.json` are pinned
-to the commit that produced them.
-
-### Sponsor-facing review, round 5 (2026-09-25) -- the "catch every serious case" row was fit on test, and PIPELINE.md itself needed cleanup
-
-Two more issues in the doc, plus this file catching up to what it was
-describing:
-
-- **The round-4 "catch every serious case" row picked its cutoff on the test
-  set, same mistake in spirit as tuning on data you're reporting on.** Every
-  other row in the operating-point menu freezes its cutoff on validation;
-  this one didn't. Fixed by deriving it on validation instead: September has
-  only 16 G/H/I cases (itself a limitation), and the cutoff that catches all
-  16 of *those* still misses 3 of October's 20 when frozen and applied to
-  test. The test-fit cutoff (0.152, catches all 20) is kept for contrast
-  only, explicitly labeled optimistic-by-construction, with a Wilson 95%
-  interval on "20/20" (~[0.84, 1.00]) stated so it isn't read as a guarantee.
-- **Two leftover notes still contradicted the softened framing**: the §14
-  intro's "confirmed leakage source in the sponsor's own script," and a
-  literal note-to-self in §14.1 about raising something at the weekly
-  meeting before the section ships. Both cut.
-- **§11 repeated the same unsupported claim §8 had already been corrected
-  for** -- "the sponsor's stated priority is recall." Sponsor priority was
-  never actually documented; changed to "this project's default priority,"
-  same fix applied to §8 in an earlier round.
-- **This file itself was stale and hadn't caught up to its own changelog.**
-  The "Decision" and "Final, saved model" sections still showed the
-  pre-round-3 numbers (cutoff 0.225, recall 96.8%, precision 27.5%, flag
-  rate 17.0%, the old per-grade table) even though the changelog below
-  documented the fix. Regenerated directly from `evaluation.json`. The
-  TF-IDF snippet near the top didn't show `token_pattern` either -- fixed.
-  The two false claims preserved in the round 2 and round 3 entries above
-  (file doesn't exist; no threshold fixes the misses) now have inline
-  `(corrected in round N)` notes so they can't be quoted out of context.
-  The merge-rejection paragraph now states plainly that its 0.77 baseline is
-  the old Branch 1 model, not current production (0.82). The 83.1%/87.3%
-  event-type comparison is now called a 4-point gap ("same ballpark"), not
-  "confirmed." The running example's "Grade F" in the closing table was
-  swapped for the actual model's real output on that text (Grade E, 61%
-  triage score) to match the Severity Model Reference doc's own example.
-- **Added the hurt-detection head-to-head and the Event Type open question**
-  (both below) at the user's request, to make the severity-approach case
-  concrete and to flag the 11-way classifier's possible redundancy with an
-  intake-filled field before the teammate invests further in it.
-
-### Sponsor-facing review, round 6 (2026-09-25) -- round 5's new row was itself wrong
-
-*(Corrected in round 6: round 5's "catch every val G/H/I case" row, described
-above, was logically backwards and has been removed from the doc.)* The
-val-derived cutoff (0.350) is *higher* than the 95%-target cutoff already in
-the menu (0.236) -- since a lower cutoff flags a superset of what a higher
-one flags, the 95% row already caught every September serious case for
-free, and the new row was strictly worse on October (misses 3 vs. the
-95% row's 2). "Fit on validation to catch the serious tier" here just picks
-the highest cutoff that still happens to clear September's cases -- the
-least sensitive choice, not an optimization.
-
-The real finding, kept in place of the row: every September (validation)
-G/H/I case scores at least 0.350, well above any cutoff actually in use,
-while October's misses score 0.152-0.310 -- below any September serious
-case. Validation tuning can't help here because September has no serious
-case that looks like October's hard ones. The two months also have a
-different serious-tier mix (September: 0 H, 9 I, 7 G; October: 14 H, 0 I,
-6 G) -- ordinary variance in a ~20-case-a-month tier, or more weight behind
-the label-noise hypothesis. The test-fit 0.152 contrast row is unchanged.
-
-Also fixed: the scorecard's kappa (0.71 -> 0.72, matching §11) and the
-derived-3-bucket macro F1 cited in the "Alternatives" table (0.83 -> 0.82,
-matching this file and `evaluation.json`).
-
-### Tested and rejected: hand-written synthetic augmentation for G/H/I (2026-09-25)
-
-Train has only 71 G, 130 H, 158 I rows out of 50,091 -- tried adding more
-synthetic examples for exactly these three grades to see if it helps.
-`experiments/augment_rare_grades.py` hand-writes 60 new reports (20 each) across 15
-distinct clinical scenarios (medication overdose, wrong-site surgery, missed
-sepsis, transfusion reaction, restraint injury, anesthesia complication,
-equipment failure, pressure injury, delayed diagnosis, fall with head
-injury), appended only to the training split -- validation and test are
-untouched, so the comparison is fair.
-
-**Result: no measurable effect.** Accuracy, MAE, and kappa moved by noise
-(+0.0016 / -0.0011 / -0.0003). G and H precision/recall were identical to
-three decimals before and after. Both of the two systematic test-set misses
-(§14.2 in the Severity Model Reference) were still missed, at nearly
-identical scores (0.208->0.200, 0.152->0.158).
-
-**Traced the mechanism, not just the null result:** checked which of the 268
-new vocabulary words the augmented training introduced actually appear in
-the two missed real test reports. Answer: zero words for one, one word
-("critically") for the other. The two real misses use quiet, hedged language
-("could have received an incorrect dose," "patient looked fine and was
-talking normally") -- the same finding from the Severity Model Reference
-§14.2. My hand-written synthetic examples used explicit, unambiguous outcome
-language ("cardiac arrest," "resuscitation unsuccessful," "confirmed
-permanent"), because that's how I write about death and permanent harm.
-**More synthetic data of the obvious kind cannot teach the model to
-recognize the quiet kind** -- it doesn't share any vocabulary with the cases
-that are actually hard. Any future attempt at this would need synthetic
-examples that specifically mimic the hedged, near-miss-sounding style, which
-is a much harder (and more suspect) thing to hand-write convincingly, given
-this project can't yet tell whether that style is a real reporting pattern
-or synthetic-label noise (§14.2 again).
-
-Rejected, same treatment as the MiniLM merge and prior-shift correction
-experiments: a real result, documented, not deployed.
-
-### Report Type: found real evidence, not just a hypothesis (2026-09-25)
-
-The earlier finding (§14.7 in the Severity Model Reference) was "99.3%
-agreement with the hurt label, needs sponsor confirmation whether it's set
-at intake or after review." Two things found by looking directly at the
-dataset's own columns and values push this further, though sponsor
-confirmation is still the only way to fully close it:
-
-- **The column is literally named `Analyst-Report Type*`.** Compare to
-  `Event Type`, the separate, much more detailed field the 11-buckets
-  pipeline uses (specific codes like "E - Lab test problem - mislabeled
-  specimen") -- that one has no "Analyst-" prefix and reads as
-  reporter-filled at intake. The "Analyst-" prefix on Report Type is a
-  real, concrete signal that this field is assigned by a safety analyst,
-  not the frontline staff member filing the report -- which is exactly the
-  post-review assignment pattern that would make it circular with the
-  harm label, same as the original leakage fields.
-- **A closer look at what's actually inside "Serious Event" complicates the
-  original 99.3% number.** Of 8,113 rows labeled "Serious Event," 6,300 are
-  grade E and 918 are grade F -- the softer end of the hurt range. Only 4
-  are I, 3 are G, 1 is H. Most of the worst cases (147 of 167 I-grade rows,
-  127 of 144 H-grade rows, 71 of 84 G-grade rows, across the whole dataset)
-  are actually filed as "Incident," not "Serious Event." So the 99.3%
-  agreement is real but is
-  driven by volume in the E/F range -- "Serious Event" is not a reliable
-  signal for the very worst outcomes specifically, which matters if anyone
-  planned to use it as a proxy for the G/H/I tier rather than the broader
-  hurt/not-hurt split.
-- **The date-gap between "Event Date" and "Date Received" doesn't help**
-  distinguish this -- median gap is 0 days for every Report Type category,
-  so it only tells us when the report was logged, not when the analyst
-  made the Report Type call (there's no timestamp for that step in this
-  dataset).
-
-Net: the column name is real, useful evidence toward "set after review, by
-an analyst" -- stronger than an unresolved guess, still short of a
-sponsor-confirmed fact. Recommend leading with this in the sponsor
-conversation rather than opening with "we don't know."
-
-**CONFIRMED, same day:** the user confirmed directly -- the analyst/reviewer
-fills in Report Type after review, not the reporter at intake. The evidence
-above was correct. This is no longer an open question.
-
-**Action taken as a result:** Report Type is removed from `prefill_extra_fields.py`
-as a modeled pre-fill target. `train_and_eval()` is no longer called for it,
-`report_type_model.joblib` is no longer produced (the stale artifact was
-deleted), and `check_report_type_as_proxy()` is now a diagnostic-only
-function documenting the confirmed finding, not a prompt for sponsor
-confirmation. The Severity Model Reference's scorecard and §14.7 are updated
-to match -- Report Type is now in the same excluded category as
-`manager_comments`/`unit_actions_taken`, just for the pre-fill task rather
-than the severity model's input.
-
-### DistilBERT and the MiniLM merge, actually re-run (2026-09-25)
-
-Both were flagged for a long time as "not yet re-run on the current pipeline"
--- finally done, on the current leakage-safe, date-split data. Local
-environment needed `datasets` and `accelerate` installed (missing from the
-3.11 env; installed via pip, no other environment issues).
-
-**DistilBERT, fine-tuned end-to-end on the 3-bucket label** (`experiments/finetune_distilbert.py`,
-~44 min on Apple GPU/MPS): macro F1 **0.79** on the frozen October test set.
-
-| | none | some | serious |
-|---|---|---|---|
-| Precision | 0.99 | 0.55 | 0.78 |
-| Recall | 0.97 | 0.85 | 0.70 |
-
-This is a real, mixed result, not a clean win or a clean loss: it beats the
-old direct-3-bucket TF-IDF baseline (0.77) but falls short of the current
-production model's derived-3-bucket macro F1 (0.82). More interesting than
-the aggregate number is the trade: DistilBERT's precision on the rare
-"serious" class (0.78) is much better than production's (0.62), but its
-recall on that same class is lower (0.70 vs. 0.75), and its "some"-class
-precision is notably worse (0.55 vs. 0.76). Since this project's stated
-priority is recall over precision on the harmful classes, this trade cuts
-the wrong way to justify a swap -- but it's close enough, and different
-enough in shape, to be a real candidate, not a rejected one. **Caveat inherited
-from the original build, not newly introduced:** `MAX_LENGTH=128` was always
-a guess, never checked against this dataset's actual token-length
-distribution -- a properly tuned sequence length could move this number
-before any decision is made either way.
-
-**MiniLM multi-task merge**, rerun with fresh (not cached) embeddings:
-confirms the original rejection -- see the entry above this one. No change
-in conclusion, only in confidence (this run ruled out "the old number was
-just a stale-cache artifact").
-
-Not committed yet; `distilbert_output/` is gitignored (768MB of checkpoints)
-and `test_results.json` inside it is the only file worth keeping — not yet
-copied anywhere durable.
-
-### Rolling evaluation: the serious tier on 303 cases instead of 20 (Alana, 2026-10-13)
-
-Every claim about G/H/I so far rests on October's 20 cases, too few to tell
-whether a change helps or hurts them. `rolling_evaluation.py` repeats the
-production split shape with an expanding window: train on months up to k-2,
-pick the >=95%-recall cutoff on month k-1, freeze it, test on month k. With
-January as the smallest training set that is 8 folds testing March-October,
-and every report in those months is scored once by a model that never saw its
-month. The last fold is the production split, and the script asserts that it
-reproduces the saved cutoff (0.2361).
-
-Supporting changes: `data_pipeline.py` now carries `event_month` (from
-`Event Date`, splitting only, never a feature), checks that months agree with
-the `Event No.` split, and provides `rolling_folds()`. `severity_model.py`'s
-training moved into `fit_model()` so each fold trains exactly what production
-trains; `evaluation.json` and `config.json` were unchanged after the refactor.
-
-The committed JSON was regenerated from this repo's saved model and pinned
-environment. Alana's original run matched it on every pooled count (297/303
-flagged, 157/303 labelled `serious`); per-grade splits and fold cutoffs
-differed in the third or fourth decimal, consistent with a different
-scikit-learn build.
-
-Pooled over 303 serious cases (69 G, 112 H, 122 I -- the first evaluation of
-grade I at all, since October has none):
+`rolling_evaluation.py` repeats the production split with an expanding
+window: train on months up to k−2, set the cutoff on month k−1, test on month
+k. Starting from January, that gives 8 folds testing March–October; every
+report in those months is scored once by a model that never saw its month.
+The last fold is the production split and reproduces the saved cutoff.
 
 | | Count | Rate | Wilson 95% |
 |---|---|---|---|
-| Flagged by the triage cutoff | 297 / 303 | 98.0% | 95.7-99.1% |
-| Labelled `serious` by the derived bucket | 157 / 303 | 51.8% | 46.2-57.4% |
-| ... grade G | 13 / 69 | 18.8% | 11.4-29.6% |
-| ... grade H | 76 / 112 | 67.9% | 58.7-75.8% |
-| ... grade I | 68 / 122 | 55.7% | 46.9-64.2% |
-| Outscore 95% of the month's unharmed reports | 277 / 303 | 91.4% | 87.7-94.1% |
+| Flagged by the triage cutoff | 297 / 303 | 98.0% | 95.7–99.1% |
+| Labelled `serious` | 157 / 303 | 51.8% | 46.2–57.4% |
+| … grade G | 13 / 69 | 18.8% | 11.4–29.6% |
+| … grade H | 76 / 112 | 67.9% | 58.7–75.8% |
+| … grade I | 68 / 122 | 55.7% | 46.9–64.2% |
+| Scored above 95% of the month's unharmed reports | 277 / 303 | 91.4% | 87.7–94.1% |
 
-Per fold (`serious` label recall rises with training size; the triage flag
-does not):
-
-| Test month | Train reports | Cutoff | Serious flagged | Labelled `serious` |
+| Test month | Training reports | Cutoff | Serious flagged | Labelled `serious` |
 |---|---|---|---|---|
 | Mar | 6,383 | 0.283 | 45/46 | 13/46 (28%) |
 | Apr | 12,702 | 0.267 | 47/47 | 18/47 (38%) |
@@ -588,49 +178,81 @@ does not):
 | Sep | 43,536 | 0.252 | 16/16 | 9/16 (56%) |
 | Oct | 50,091 | 0.236 | 18/20 | 15/20 (75%) |
 
-What this does and does not show:
+- This is a development metric: January–August informed every modelling
+  choice, and October alone remains the final test.
+- Triage flagging is near its ceiling (6 misses in 303), so it cannot tell
+  candidate models apart; the `serious` label (146 misses) and the catch rate
+  at a 5% false-alarm rate (26 misses) can.
+- The `serious` label improves with training data (28% in March, 52–75% in
+  the last six folds), so the pooled 51.8% understates the production model.
+- **Grade G** is almost always flagged but rarely labelled `serious`: for 29
+  of the 55 unlabelled G reports the most likely grade is E. Most state the
+  outcome outright ("permanent nerve damage") but describe a routine kind of
+  event (infiltrated IV, clotted specimen), and the model grades by the kind
+  of event. A "permanent harm" phrase rule was rejected: it matches 1,667
+  reports, only 55 of them grade G, mostly through negations ("no permanent
+  damage").
+- Precision and flag rate are reported per fold only: January–August
+  over-samples harm (about 15% of reports versus 4–5% in September and
+  October).
+- March–August may be slightly easier than a natural month (98.5% versus
+  94.4% of serious cases flagged), but with 36 natural-rate cases the
+  intervals overlap.
 
-- **It is a development metric, not a second test set.** Jan-Aug informed
-  every modelling choice. October alone remains the final check.
-- **Triage flagging of serious cases is near its ceiling** (6 misses in 303),
-  so that number cannot distinguish candidate models. The `serious` label
-  (146 misses) and the catch rate at a fixed 5% false-alarm rate (26 misses)
-  can. Later experiments should report those, paired on the same cases with
-  `compare()`.
-- **Grade G is rarely labelled `serious`** (19%), though almost always
-  flagged. Not visible before with 6 October G cases.
-- **Precision and flag rate are per-fold only.** Jan-Aug oversamples harm
-  (14.6-15.8% of test-month reports vs. 4.1% and 4.8% in Sep and Oct), so
-  precision there (46-58%) is not comparable to Sep/Oct (28-29%).
-- **Are the oversampled months easier?** Serious flagged: 263/267 (98.5%,
-  CI 96.2-99.4%) in Mar-Aug vs. 34/36 (94.4%, CI 81.9-98.5%) in Sep-Oct. The
-  direction fits October's "quiet" misses being under-represented in Jan-Aug,
-  but the intervals overlap; not established.
+## Fields and leakage
 
-### Closing the gap with the sponsor: three experiments (2026-10-14)
+- **Post-review fields** (`manager_comments`, `unit_actions_taken`,
+  `shareable_lessons`, `HPI Designation`, `Analyst-Report Type`,
+  `Level of Invet`) are excluded. `experiments/leakage_inflation_check.py`
+  adds them back to measure the effect: near zero on this synthetic data,
+  though manager comments likely carry more signal in real reports.
+- **Report Type** (`Analyst-Report Type`) is filled in by an analyst after
+  review, so it is circular with the harm label. "Serious Event" agrees with
+  harmed (E–I) 99.3% of the time, mostly through grades E and F; most of the
+  worst cases (147 of 167 grade I, 127 of 144 H, 71 of 84 G) are filed as
+  "Incident". It is not modelled, including as a pre-fill target.
+- **Event Type** is filled in by a reviewer after submission, so it is never
+  a severity input; predicting it (the `11-buckets` model) fills a real gap.
+- **HPI Designation** is modelled as a pre-fill suggestion only
+  (`prefill_extra_fields.py`), never as a severity input.
+- `data_pipeline.py` drops reports with a `Deleted` harm score and counts
+  them, and orders B1 before B2, matching the hospital's own grading code.
 
-Our current model caught 90.3% of harmed October patients at 96% specificity
-(96% of no-harm reports left unflagged). The sponsor reports 95.2% for
-theirs. We tried three things to close that gap and to check whether the gap
-was real.
+## Experiments
 
-All numbers below are on the same October reports (8,312 reports, 403
-harmed patients), using the same measure. Every model was trained once. The
-DistilBERT and sponsor-model runs were done on a Purdue lab GPU server
-(swan, two RTX A6000s) with the sponsor's and the lab's OK, and everything
-was deleted from the server afterwards.
+### Hand-written examples for grades G, H and I (rejected)
 
-**1. Cheaper settings for the word-counting model**
-(`experiments/improve_sensitivity.py`). We tried 11 settings and picked the
-best one using June–September only (each month predicted by a model trained
-on earlier months), so October was not used to choose. Results on
-June–September, 3,116 harmed patients:
+`experiments/augment_rare_grades.py` added 60 hand-written reports (20 per
+grade, 15 scenarios) to the training months only. No measurable effect:
+accuracy, mean grade distance and kappa moved by noise, and G/H precision and
+recall were unchanged. The missed serious cases stayed missed at nearly the
+same scores. Of the 268 new words the examples introduced, none appear in one
+missed report and one ("critically") in the other: the examples used explicit
+outcome language, while the hard cases are hedged. More examples of the
+obvious kind cannot teach the quiet kind.
 
-| Setting | Harmed caught | Serious caught (of 161) |
+### Adding a predicted event type to severity (rejected, twice)
+
+- On frozen MiniLM embeddings (`experiments/combined_mtl.py`, the
+  `11-buckets` architecture): severity macro F1 0.451 ± 0.020 with the
+  event-type hint and 0.444 ± 0.005 without (3 seeds each), far below the
+  word-counting model's 0.82. The encoder is too weak for this question.
+- On fine-tuned DistilBERT (`experiments/combined_finetune.py`): 93.8% of
+  harmed patients caught at 96% specificity with or without the hint, and
+  event-type accuracy about the same (83.8% vs 83.5%). Both versions caught
+  all 20 October serious cases, but 20 cases are too few to rely on.
+
+### Improved word-counting settings
+
+`experiments/improve_sensitivity.py` tried 11 settings, chosen on
+June–September only (each month predicted by a model trained on earlier
+months), 3,116 harmed patients:
+
+| Setting | Harmed caught at 96% specificity | Serious caught (of 161) |
 |---|---|---|
 | Current model | 88.7% | 145 |
-| Simpler rules (C=0.25) | 84.5% | 149 |
-| Looser rules (C=4) | 90.5% | 145 |
+| Simpler (C=0.25) | 84.5% | 149 |
+| Looser (C=4) | 90.5% | 145 |
 | Much looser (C=16) | 89.8% | 144 |
 | No class weights | 88.9% | 125 |
 | Bigger vocabulary | 88.5% | 148 |
@@ -640,166 +262,90 @@ June–September, 3,116 harmed patients:
 | **Words + letter chunks, C=4** | **91.3%** | **153** |
 | Words + letter chunks, C=16 | 90.6% | 151 |
 
-The winner, checked once on October: **91.6%** (369 of 403), vs 90.3% for
-the current model. Both caught 17 of the 20 serious cases. Not adopted yet.
+The winner, checked once on October: 91.6% (369 of 403) versus 90.3%; both
+caught 17 of 20 serious cases. In the rolling evaluation
+(`python3 -m experiments.rolling_improved`) it flags 11.4% of unharmed
+reports instead of 14.2% at the same harm recall (94.9% vs 94.8%), labels
+183 serious cases `serious` instead of 157 (McNemar p < 0.001) and 14
+non-serious ones instead of 22, but flags 3 fewer serious cases for review
+(294 vs 297, p = 0.25). It is not adopted: the default model keeps the
+higher serious-case flag count.
 
-**2. DistilBERT, reading longer reports** (`experiments/finetune_distilbert.py
---target grade --max-length 256`, and `experiments/combined_finetune.py`).
-DistilBERT is a small neural language model that reads words in context.
-At 256 tokens only 2% of reports get cut off (vs 26.5% at the old 128).
+### DistilBERT
 
-| Model | Harmed caught at 96% specificity | Recall at September cutoff | Precision | Reports flagged | Serious missed (of 20) | Bucket macro F1 | Grade accuracy |
+`experiments/finetune_distilbert.py` fine-tunes DistilBERT, a small neural
+language model that reads words in context. At 256 tokens only 2% of reports
+are cut off (26.5% at 128; the 95th percentile is about 228 tokens).
+
+| Model (October) | Caught at 96% specificity | Recall at September cutoff | Precision | Reports flagged | Serious missed (of 20) | Bucket macro F1 | Grade accuracy |
 |---|---|---|---|---|---|---|---|
-| Current word-counting model | 90.3% | 96.0% | 28.9% | 16.1% | 2 | 0.82 | 76.6% |
-| DistilBERT, 10 grades | **94.3%** | 94.8% | **43.0%** | 10.7% | 2 | 0.855 | 79.0% |
+| Word-counting model | 90.3% | 96.0% | 28.9% | 16.1% | 2 | 0.82 | 76.6% |
+| DistilBERT, 10 grades (first run) | **94.3%** | 94.8% | **43.0%** | 10.7% | 2 | 0.855 | 79.0% |
 | DistilBERT, severity + event type | 93.8% | 95.8% | 40.0% | 11.6% | 0 | 0.816 | 79.3% |
 | Same, with the event-type hint | 93.8% | 95.5% | 38.1% | 12.2% | 0 | 0.852 | 79.8% |
 
-- DistilBERT catches about 16 more harmed patients than the current model
-  at the same false-alarm rate, and when it flags a report, it's right far
-  more often (43% vs 29%).
-- Its recall at the cutoff picked on September came in at 94.8%, just
-  under the 95% target. The cutoff would need a small adjustment, made on
-  September, before adopting it.
-- **The event-type hint didn't help catch harm** (93.8% either way).
-  Event-type accuracy was about the same too (83.8% with the hint, 83.5%
-  without). Its bucket macro F1 was higher (0.852 vs 0.816), but with one
-  training run each, that gap could be chance.
-- Both combined models caught all 20 serious October cases, including the
-  two "quiet" ones every other model misses. With only 20 cases, that's
-  encouraging but not proof.
+The first run's recall at the September cutoff (94.8%) fell just short of
+95%, and in 5 of 7 earlier rolling folds a 95% September cutoff fell short the
+following month. The saved model therefore uses a cutoff set for 96% recall
+on September (`experiments/distilbert_retune.py`): on October it flags 95.5%
+of harmed patients (385), misses 0 of 20 serious cases, flags 12.1% of
+reports with 38.3% precision, and reaches 93.3% at 96% specificity (second
+training run). Results: `distilbert_results/`.
 
-**3. The sponsor's own model on our data** (`LOCAL_ONLY_sponsor_longformer_ourdata.py`,
-gitignored because it's the sponsor's code). Their Clinical-Longformer script,
-unchanged except for what's needed to run it here: our dataset and column
-names, our month-based split, current library versions, resuming after a
-disconnect, and one fix. Their class weights give a class with no examples
-a huge weight; their data has "Deleted" reports and ours doesn't, so that
-class would have taken almost all the weight. It gets weight 0 here.
+### Penn State Health's model on the same data
 
-| Sponsor's model reading… | Harmed caught at 96% specificity | Their own cutoff method (Youden) | Grade accuracy |
+The hospital's Clinical-Longformer training script (4,096-token input) was
+run on the synthetic dataset with this project's month-based split. Changes
+were limited to what running it required: dataset and column names, the
+split, current library versions, resuming after a disconnect, and one fix
+(its class weights give a class with no examples a very large weight; the
+synthetic data has no "Deleted" reports, so that class gets weight 0). The
+script itself is not in this repository.
+
+| Hospital's model reading… | Caught at 96% specificity | Its own cutoff method (Youden) | Grade accuracy |
 |---|---|---|---|
-| Report as submitted (same as ours) | 91.6% (369) | 89.8% at 98.2% specificity | 85.1% |
-| Their original inputs, incl. manager comments and unit actions | 93.8% (378) | 93.8% at 95.9% specificity | 85.9% |
+| Report as submitted | 91.6% (369) | 89.8% at 98.2% specificity | 85.1% |
+| Original inputs, including manager comments and unit actions | 93.8% (378) | 93.8% at 95.9% specificity | 85.9% |
 
-What the three experiments add up to:
+- On equal inputs, DistilBERT (94.3%) catches about 11 more harmed patients.
+- With the after-review fields the hospital's model reaches 93.8%, about a
+  tie; those fields are worth about 2 points to it here.
+- The hospital's reported 95.2% was measured on real data with a random
+  split; on this data and split its own code scores 93.8%.
+- The hospital's model is better at the exact letter grade (85–86% vs 79%).
+- Its input builder writes the literal text "nan" for empty fields; this
+  project's builder leaves them out.
 
-- **On equal inputs, our DistilBERT beats the sponsor's model**: 94.3% vs
-  91.6%, about 11 patients.
-- **With their after-review fields, their model reaches 93.8%**, still not
-  above ours (2 patients apart, effectively a tie).
-- **Those fields are worth about 2 points** to their model on this data.
-- **The rest of the gap to their 95.2% is their setup**: real data and a
-  random split. Run here, their own code scores 93.8%.
-- **Their model is better at the exact letter grade** (85–86% vs 79%), and
-  ours is better at the triage question. If the exact grade matters to the
-  sponsor, that's worth raising.
-- All of this is synthetic data and one training run per model.
+Results: `experiments/sponsor_comparison/`. Running the script on current
+`transformers` needs three changes: `compute_loss` takes
+`num_items_in_batch=None`, `evaluation_strategy` is now `eval_strategy`, and
+`Trainer(tokenizer=...)` is now `processing_class=`.
 
-Results: `distilbert_results/*.json`, `experiments/sponsor_comparison/*.json`,
-`experiments/improve_sensitivity_results.json` and
-`experiments/improve_sensitivity_october.json`.
-
----
-
-## Event-type pipeline (teammate's `11-buckets` repo)
+## Event-type pipeline (`11-buckets`)
 
 ```mermaid
 flowchart TD
-    A["Report\n23 raw columns"] --> B["Same submission-time fields as\nseverity, plus: Event Type itself\nis blocked (it's the answer)"]
-    B --> C["Glue into one string\n(identical format to severity side)"]
-    C --> D["Text -> numbers: MiniLM\nsentence-embedding model\n-> 384 numbers (meaning, not word counts)"]
-    D --> E["Head A: 11-way event type\n384 numbers -> 11 probabilities"]
-    D --> F["Head B: hurt or not\n384 numbers + Head A's 11 probabilities\n-> 1 probability"]
+    A["Report\n23 raw columns"] --> B["Same submission-time fields;\nEvent Type itself is the answer"]
+    B --> C["Same one-string format"]
+    C --> D["MiniLM sentence embedding\n384 numbers"]
+    D --> E["Head A: 11-way event type"]
+    D --> F["Head B: harmed or not\n(uses Head A's probabilities)"]
     E --> F
-    F --> G["Cutoff picked on validation\nfor >=95% recall, not a flat 50%"]
 ```
 
-Code shape (`sentence-transformers`):
-
-```python
-SentenceTransformer("all-MiniLM-L6-v2")
-model.encode(text)  # -> 384 numbers
-```
-
-Both heads trained together, 5 random seeds, one combined loss (event-type
-loss + hurt loss).
-
-### Results (teammate's README; independently spot-checked, see below)
-
-| Metric | Value |
+| Metric (from the `11-buckets` README) | Value |
 |---|---|
 | Event-type accuracy (11-way) | 87.3% |
-| Hurt recall (with event-type hint) | 95.7% ± 1.3% |
-| Hurt precision (with hint) | 8.1% ± 0.3% |
-| Hurt PR-AUC (with hint) | 0.472 ± 0.011 |
-| Hurt PR-AUC (ablation, no hint) | 0.466 ± 0.005 |
+| Harm recall (with event-type hint) | 95.7% ± 1.3% |
+| Harm precision (with hint) | 8.1% ± 0.3% |
+| Harm PR-AUC, with / without hint | 0.472 / 0.466 |
 
-Their own finding: the event-type hint barely moves PR-AUC (0.466 → 0.472).
+Rebuilding the architecture here (`experiments/combined_mtl.py`) gave 83.1%
+event-type accuracy, the same ballpark. For the harm question, this
+repository's model is far stronger (PR-AUC 0.871 vs 0.472; precision at about
+95% recall 28.9% vs 8.1%), so the analyst app uses this repository's model for
+severity and `11-buckets` only for the event type.
 
-**Independently verified:** rebuilt this exact architecture and ran it on our
-own data as a sanity check (`experiments/combined_mtl.py`) — got 83.1% event-type
-accuracy vs. their reported 87.3%. That's a 4-point gap, not a match — "same
-ballpark, approach clearly works in principle" is the accurate read, not
-"confirmed."
-
-### Tested and rejected: merging the two pipelines
-
-We tried feeding Head A's category hint into a severity prediction directly
-(the same hint pattern, transplanted onto this repo's task). It made severity
-worse, not better. **Rerun 2026-09-25 with fresh embeddings on the current
-pipeline** (the previous number used an embedding cache older than the final
-`data_pipeline.py`; deleted and regenerated to be sure): event-type accuracy
-83.1% ± 0.6% (matches the earlier number, so the cache wasn't actually stale
-in a way that mattered), severity macro F1 **0.451 ± 0.020 with the
-event-type clue, 0.444 ± 0.005 without it** (3 seeds each) — confirms the
-clue barely helps, within noise, same conclusion as before.
-
-**The comparison that matters: 0.45 vs. the current production model's 0.82**
-(Branch 2's derived 3-bucket macro F1 -- see the "Final, saved model" table
-above), not the two-versions-ago 0.77 this section originally compared
-against. Now genuinely apples-to-apples: same test set, same current
-pipeline, both numbers real. The gap is enormous either way. Full results:
-`experiments/combined_mtl_results.json`. The two pipelines stay separate because of this
-result, not by default.
-
----
-
-## Where the two pipelines meet
-
-Never inside a model — only in the final combined record per report:
-
-| | Severity (this repo) | Event type (teammate's repo) |
-|---|---|---|
-| Example report above | Grade E, treated/intervened (61% triage score) | Fall, hurt = yes (91%) |
-| Feeds | Pre-fill + triage worklist | Recurring-theme tracking |
-
----
-
-## The severity question is settled
-
-Both pipelines produce a hurt/not-hurt signal (this repo's triage score;
-the teammate's Head B, with the event-type hint). Same underlying question,
-directly comparable:
-
-| | This repo's model | Teammate's model (with hint) |
-|---|---|---|
-| Hurt PR-AUC | 0.871 | 0.472 |
-| Precision at ~95% recall | 28.9% | 8.1% |
-
-Not a close call. Use this repo's model for the harm-severity/triage
-requirement; there's no case for reviving the merged approach (see above)
-or switching architectures for this piece.
-
-## One open question worth raising with the sponsor: Event Type
-
-The sponsor's deck lists Event Type among the fields already provided to the
-Safety Officer at intake. If reporters fill it in themselves when they file
-the report, an 11-way classifier is predicting a field that already exists
-in the data — not filling a gap. The sponsor's actual stated requirement for
-this side of the project is multi-label **recurring themes** plus **trend
-tracking**, which is a different task than single-label event-type
-classification — it's closer to the clustering and theme-assignment work
-already sketched (`semantic_clustering.py`). Worth confirming directly with
-the sponsor whether Event Type is intake-filled before the teammate invests
-further in the 11-way classifier head.
+In the app, the two meet only in the per-report record: for the example
+report above, severity says grade E with a 61% triage score, and event type
+says Fall.

@@ -1,11 +1,11 @@
 """
-Combines this project's 3-bucket severity task with the teammate's 11-buckets
+Combines this project's 3-bucket severity task with the 11-buckets
 event-type task in one shared model, to test a specific hypothesis: does
 knowing the predicted event type (fall, medication error, etc.) help predict
 harm severity, especially for the rare `serious` class (359 train / 20 test
 rows)?
 
-Architecture mirrors the teammate's `11-buckets/src/mtl.py`:
+Architecture mirrors `11-buckets/src/mtl.py`:
   - Frozen sentence-transformers/all-MiniLM-L6-v2 encoder (same model, same
     reason: fast enough to iterate on a laptop, no GPU needed).
   - Head A: 11-way event type, trained on the embedding.

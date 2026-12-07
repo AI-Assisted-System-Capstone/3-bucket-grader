@@ -1,5 +1,5 @@
-// One vocabulary for every page. Grade wording follows the PSRS scale in the
-// sponsor's data ("E-Harm-Temp (treated/intervened)" etc.).
+// One vocabulary for every page. Grade wording follows the PSRS scale in
+// the MIDAS data ("E-Harm-Temp (treated/intervened)" etc.).
 export const GRADE_NAMES: Record<string, string> = {
   A: "Unsafe condition",
   B1: "Near miss, caught by chance",

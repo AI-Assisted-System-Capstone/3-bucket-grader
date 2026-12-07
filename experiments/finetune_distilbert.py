@@ -4,7 +4,7 @@ input / time-based split as severity_model.py, for a fair comparison. See
 data_pipeline.py for details on both fixes: manager_comments/
 unit_actions_taken are dropped (post-investigation leakage), and the split is
 the dataset's real Jan-Aug/Sep/Oct split, not a random one -- matching the
-teammate's 11-buckets pipeline so results are comparable on the same test rows.
+11-buckets pipeline so results are comparable on the same test rows.
 
 Two knobs, both defaulting to the original run (3-bucket, 128 tokens):
 

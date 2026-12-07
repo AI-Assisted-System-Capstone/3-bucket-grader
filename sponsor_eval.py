@@ -1,8 +1,8 @@
 """
-Run our severity model on the sponsor's own labelled reports and write back
+Run the severity model on a hospital's own labelled reports and write
 aggregate results only.
 
-This is what the sponsor container runs (see SPONSOR_CONTAINER.md). It reads a
+This is what the evaluation container runs (see EVALUATION_CONTAINER.md). It reads a
 MIDAS export (.xlsx, .csv or .parquet) with the usual column names, grades every
 report with the saved model, compares with the analyst's PSRS grade, and writes
 one JSON file of counts and rates. Nothing in the output identifies a report:

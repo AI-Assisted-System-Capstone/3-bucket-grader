@@ -1,6 +1,6 @@
 """
 Leakage-safe input pipeline for the 3-bucket severity grader, aligned with the
-teammate's 11-buckets pipeline (see AI-Assisted-System-Capstone/11-buckets,
+11-buckets pipeline (see AI-Assisted-System-Capstone/11-buckets,
 src/pipeline.py) so both models are trained/evaluated on the same rows,
 the same features, and the same time-based split.
 
@@ -9,7 +9,7 @@ Two things changed from the original baseline_grader.py / finetune_distilbert.py
 1. Dropped `manager_comments` and `unit_actions_taken` as inputs. Both are
    filled in *after* a safety officer investigates the report, so a model
    reading them is scoring hindsight, not predicting from what's available
-   at submission time. This is exactly the leakage the teammate's data audit
+   at submission time. This is exactly the leakage 11-buckets' data audit
    flagged and hard-blocks in their pipeline. It also explains why this
    project's earlier numbers (97% acc, 0.82 serious recall) looked stronger
    than the 11-buckets baseline (PR-AUC 0.47) -- different, easier task.
@@ -18,12 +18,12 @@ Two things changed from the original baseline_grader.py / finetune_distilbert.py
    split (Jan-Aug train / Sep validation / Oct test), which is encoded in
    each report's `Event No.` (e.g. SYNPROD-TRAIN-0000001). This was already
    an open To-Do here ("Time-based validation") and is required to compare
-   directly against the teammate's event-type/hurt model on the same test
+   directly against 11-buckets' event-type/hurt model on the same test
    rows.
 
 Model input is now: a short intake-field prefix (unit, service, age,
 prescribed/administered/suspect medication) + `event_comments`, same as the
-teammate's `build_input_text`. `manager_comments`, `unit_actions_taken`, and
+11-buckets' `build_input_text`. `manager_comments`, `unit_actions_taken`, and
 `shareable_lessons` are never read from disk.
 """
 
@@ -46,7 +46,7 @@ HARM_COL = "Significance (PSRS Harm score)"
 EVENT_TYPE_COL = "Event Type"
 TEXT_COL = "event_comments"
 
-# The teammate's 11-bucket event-type task, added here as an auxiliary label
+# The 11-buckets event-type task, added here as an auxiliary label
 # (see combined_mtl.py) so a shared model can use event type as a clue for
 # severity, same idea as their Head A -> Head B setup. Same 11 codes/order as
 # their src/pipeline.py EVENT_BUCKETS.
@@ -56,7 +56,7 @@ N_EVENT_CLASSES = len(EVENT_BUCKETS)
 UNLABELED = -1
 
 # Post-investigation fields: must never reach the model. Same list as the
-# teammate's src/pipeline.py EXCLUDED_COLUMNS (minus Event Type/harm score,
+# 11-buckets src/pipeline.py EXCLUDED_COLUMNS (minus Event Type/harm score,
 # which are label sources here, not blocked features).
 EXCLUDED_COLUMNS = (
     "manager_comments",
@@ -68,7 +68,7 @@ EXCLUDED_COLUMNS = (
 )
 
 # Intake fields available at submission time, used as a structured prefix
-# ahead of the narrative. Same fields/order as the teammate's PREFIX_FIELDS.
+# ahead of the narrative. Same fields/order as 11-buckets' PREFIX_FIELDS.
 PREFIX_FIELDS = (
     ("Unit", ("Location Name",)),
     ("Service", ("Encounter Service",)),
@@ -154,7 +154,7 @@ BUCKET_GROUPS = {
     bucket: [FULL_LABEL2ID[g] for g in FULL_LABELS if BUCKET_MAP[g] == bucket]
     for bucket in LABELS
 }
-# E-I = "hurt", same cut point as the teammate's binary harm_label.
+# E-I = "hurt", same cut point as 11-buckets' binary harm_label.
 HURT_GRADES = {"E-Harm-Temp (treated/intervened)", "F-Harm-Temp (add hospitalization)",
                "G-Harm-Permanent", "H-Harm-Near Death", "I-Harm-Death"}
 
@@ -267,7 +267,7 @@ def load_dataset(path=DATA_PATH):
     # Auxiliary 11-bucket event-type label (UNLABELED for the ~64 reports with
     # no event code). Only computed within rows that already have a harm
     # score, since that's the population this project scores -- a slightly
-    # smaller set than the teammate's full-dataset event-type task, but the
+    # smaller set than 11-buckets' full-dataset event-type task, but the
     # same 11 codes and the same rule.
     df["event_bucket"] = df[EVENT_TYPE_COL].map(event_bucket)
     unknown = sorted(set(df["event_bucket"].dropna()) - set(EVENT_BUCKETS))

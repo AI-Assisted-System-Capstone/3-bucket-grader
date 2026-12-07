@@ -6,7 +6,7 @@ predict harm; this asks the same question of a model strong enough to answer.
 
 Architecture: DistilBERT, fine-tuned end to end, two heads on the first-token
 hidden state:
-  - event head: 11-way event type (the teammate's 11-buckets labels; the ~64
+  - event head: 11-way event type (the 11-buckets labels; the ~64
     reports with no event code are skipped by this head's loss only)
   - severity head: all 10 PSRS grades, fed the hidden state PLUS the event
     head's softmax probabilities (detached, as in combined_mtl.py: the clue

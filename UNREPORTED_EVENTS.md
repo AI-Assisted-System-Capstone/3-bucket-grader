@@ -1,15 +1,14 @@
-# Stretch goal: finding safety events nobody reported
+# Feasibility: finding safety events nobody reported
 
 **Question.** Could the system scan clinical notes (not incident reports) for
 safety events that were never reported, and draft a MIDAS-style summary of
 each for a person to review?
 
 **Short answer.** Feasible as a research pilot on public, credentialed note
-data, with the parts we already built reused for retrieval and triage. Not
-feasible on the data we have today, and not something to run on real notes
+data, reusing this project's retrieval and triage components. Not feasible
+on the data this project has (incident reports only), and not something to run on real notes
 without the hospital's IRB and privacy office. This page is a written
-feasibility assessment, as the project plan asks for; nothing here was run on
-clinical notes.
+assessment only; nothing here was run on clinical notes.
 
 ## Why it matters
 
@@ -18,7 +17,7 @@ Tool) have repeatedly found that only a small share of adverse events are ever
 written up as incident reports. Reports capture what staff notice and choose
 to file; notes capture what happened to the patient.
 
-## What we can reuse
+## What can be reused
 
 | Built for incident reports | Reuse for notes |
 |---|---|
@@ -65,6 +64,6 @@ to file; notes capture what happened to the patient.
 
 ## Effort
 
-Roughly one semester for two students after credentialing: two to three weeks
+About three months for two people after credentialing: two to three weeks
 for access and setup, four weeks for the candidate pipeline on MIMIC, four
 weeks for labelling and evaluation, two weeks for the write-up.

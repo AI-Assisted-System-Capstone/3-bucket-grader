@@ -7,7 +7,7 @@
 #     -v /path/to/export.xlsx:/in/export.xlsx:ro -v "$PWD/out":/out \
 #     severity-eval /in/export.xlsx -o /out/results.json
 #
-# See SPONSOR_CONTAINER.md.
+# See EVALUATION_CONTAINER.md.
 FROM python:3.11-slim
 WORKDIR /app
 COPY docker/requirements-sponsor.txt .

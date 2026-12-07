@@ -25,7 +25,7 @@ What this script does, in order:
    regression mapping raw triage score -> calibrated probability), fit on
    validation, because the training set deliberately oversamples harm
    (14.4% some+serious) versus the natural rate in validation/test (~4.8%) --
-   same distribution-shift problem the teammate's evaluation.py solves for.
+   same distribution-shift problem 11-buckets' evaluation.py solves for.
 5. Evaluate everything on the untouched October test set and save:
      - the trained vectorizer + model + cutoff + calibrator (severity_model/)
      - a full JSON evaluation report (severity_model/evaluation.json)
@@ -34,7 +34,7 @@ What this script does, in order:
    artifacts actually work standalone (not just in-memory objects from this
    script's own training run).
 
-Note on "multi-seed": the teammate's neural-network heads need multiple
+Note on "multi-seed": 11-buckets' neural-network heads need multiple
 random seeds because their training has random initialization. TF-IDF +
 Logistic Regression (lbfgs solver) has no random initialization -- the same
 data always converges to the same weights -- so re-running with different
