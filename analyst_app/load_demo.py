@@ -92,8 +92,26 @@ def rebuild_patterns():
     wait(lambda: rebuild_status() in ("complete", "failed"), "patterns")
 
 
+def signed_in_only():
+    # With sign-in on (SIGN_IN.md) the API answers 401 to this script, which
+    # has no Microsoft account; wait for that answer or for the app to be up.
+    try:
+        call("/api/health")
+        return False
+    except urllib.error.HTTPError as exc:
+        if exc.code == 401:
+            return True
+        raise
+
+
 def main():
-    wait(lambda: call("/api/health"), "the app to start", seconds=180)
+    state = {}
+    wait(lambda: state.setdefault("signin", signed_in_only()) is not None, "the app to start", seconds=180)
+    if state["signin"]:
+        print("Sign-in is on, so demo reports can't be loaded from here; any already loaded are kept.\n"
+              "To load them the first time, empty MIDAS_OIDC_CLIENT_ID in analyst_app/.env.auth,\n"
+              "run ./start_app.sh --demo once, then put it back.")
+        return
     if call("/api/batches"):
         print("The app already has uploads; leaving them as they are.")
         return

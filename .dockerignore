@@ -14,3 +14,9 @@ distilbert_results/
 _mtl_embed_*.npy
 **/__pycache__/
 .git/
+# Sign-in secrets (analyst_app/.env.auth) and packaged zips
+.env
+.env.*
+**/.env
+**/.env.*
+release/

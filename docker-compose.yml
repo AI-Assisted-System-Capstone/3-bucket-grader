@@ -13,6 +13,8 @@ services:
       - hf_cache:/cache/huggingface            # MiniLM, downloaded on first start
       # Optional event-type model: uncomment if ../11-buckets is trained.
       # - ../11-buckets:/11-buckets:ro
+    # Optional sign-in with Microsoft (SIGN_IN.md): uncomment to pass the settings.
+    # env_file: analyst_app/.env.auth
     # environment:
     #   MIDAS_EVENT_TYPE_REPO: /11-buckets
     #   MIDAS_EVENT_TYPE_ARTIFACTS: /11-buckets/outputs/baseline

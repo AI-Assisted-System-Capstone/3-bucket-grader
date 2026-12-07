@@ -37,14 +37,20 @@ if [[ ! -f .venv/.installed ]]; then
   "$PY" -m venv .venv
   .venv/bin/python -m pip install --quiet --upgrade pip
   .venv/bin/python -m pip install --quiet -r requirements.txt -r analyst_app/requirements.txt
-  touch .venv/.installed
+  cat requirements.txt analyst_app/requirements.txt | cksum > .venv/.installed
+fi
+# After a git pull that adds or changes packages, install just those.
+if [[ "$(cat requirements.txt analyst_app/requirements.txt | cksum)" != "$(cat .venv/.installed)" ]]; then
+  step "Installing updated Python packages"
+  .venv/bin/python -m pip install --quiet -r requirements.txt -r analyst_app/requirements.txt
+  cat requirements.txt analyst_app/requirements.txt | cksum > .venv/.installed
 fi
 
 # 2. The severity model (trained from the dataset, never committed)
 if [[ ! -f severity_model/model.joblib ]]; then
   DATA="${SEVERITY_DATA_PATH:-data/LOCAL_ONLY_student_facing_candidate.parquet}"
   if [[ ! -f "$DATA" ]]; then
-    echo "Put the dataset at $DATA (from the team's shared capstone files) and run this again." >&2
+    echo "Put the dataset at $DATA and run this again (see the 'Data' section of README.md)." >&2
     exit 1
   fi
   step "Training the severity model (first run only, a few minutes)"

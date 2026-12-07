@@ -37,6 +37,7 @@ DATA_PATTERNS = [
     "*.npy", "*.npz", "*LOCAL_ONLY*",
     "data/*", "analyst_app/data/*", "*/local_state/*", "local_state/*",
     "*/demo_exports/*", "*/tutorial_exports/*",
+    ".env", ".env.*", "*/.env", "*/.env.*",  # sign-in secrets
 ]
 # Tracked files that match a data pattern but hold no report data.
 ALLOWED = {
@@ -130,7 +131,7 @@ def main() -> None:
             zf.writestr(info, (ROOT / path).read_bytes())
         add_text(zf, f"{TOP}/START_HERE.md", readme)
         add_text(zf, f"{TOP}/data/README.md",
-                 "Put the synthetic dataset here if you have it:\n"
+                 "Location for the synthetic dataset (not included):\n"
                  "LOCAL_ONLY_student_facing_candidate.parquet\n"
                  "Then run ./start_app.sh --demo (see START_HERE.md).\n")
 
