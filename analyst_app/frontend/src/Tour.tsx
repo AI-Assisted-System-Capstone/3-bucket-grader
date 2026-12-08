@@ -23,6 +23,8 @@ type Step = {
   task?: string;
 };
 
+const QUICK_DEMO = "Quick demo - 20 reports from 2024-10-25.xlsx";
+
 const STEPS: Step[] = [
   {
     title: "Welcome to MIDAS",
@@ -71,24 +73,16 @@ const STEPS: Step[] = [
     target: "[data-tour=rising]",
   },
   {
-    title: "Get a practice file",
+    title: "Upload the day's reports",
     body: (
       <>
-        Click the <b>Quick demo</b> file to download a small MIDAS export of 20 reports.
-        It is the same kind of Excel file MIDAS produces each day.
-      </>
-    ),
-    route: "/guide",
-    target: "[data-tour=practice-files]",
-    waitEvent: "tour:downloaded",
-    task: "Download the Quick demo file to continue.",
-  },
-  {
-    title: "Upload it",
-    body: (
-      <>
-        Click <b>Choose file</b>, pick the file you just downloaded, then press{" "}
-        <b>Upload and analyze</b>.
+        Each day MIDAS produces an Excel export of new reports. Click{" "}
+        <b>Choose file</b>, pick the export, then press <b>Upload and analyze</b>.
+        To practise, use the{" "}
+        <a href={"/api/tutorial-exports/" + encodeURIComponent(QUICK_DEMO)} download>
+          Quick demo file
+        </a>{" "}
+        (20 reports).
       </>
     ),
     route: "/worklist?upload=1",
